@@ -1,7 +1,12 @@
 export type UserRole = 'visitante' | 'professor' | 'estudante' | 'gestor';
 
+export type AccountRole = 'gestor' | 'professor' | 'estudante' | 'pendente';
+
+export type AccountStatus = 'autorizado' | 'pendente' | 'suspenso';
+
 export type ViewId =
   | 'inicio'
+  | 'previa'
   | 'biblioteca'
   | 'professor'
   | 'estudante'
@@ -10,7 +15,38 @@ export type ViewId =
 
 export type SchoolStage = 'Fundamental I' | 'Fundamental II' | 'Ensino Médio';
 
+export type UserStage = SchoolStage | 'Geral';
+
 export type LibrasLevel = 'Introdutório' | 'Intermediário' | 'Aprofundamento';
+
+export interface UserAccount {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: AccountRole;
+  status: AccountStatus;
+  turmaNome: string;
+  etapa: UserStage;
+  assignmentId?: string;
+}
+
+export interface RoleAssignment {
+  id: string;
+  email: string;
+  nome: string;
+  role: 'gestor' | 'professor' | 'estudante';
+  etapa: UserStage;
+  turmaNome: string;
+  ativo: boolean;
+  assignedBy: string;
+}
+
+export interface ActivityAccessConfig {
+  quizLiberado: boolean;
+  praticaSinaisLiberada: boolean;
+  bibliotecaLiberadaParaAlunos: boolean;
+  atualizadoPor: string;
+}
 
 export interface YouTubeVideoRef {
   id: string;
@@ -19,6 +55,7 @@ export interface YouTubeVideoRef {
   url: string;
   dicaAplicacao: string;
   isCustom?: boolean;
+  docId?: string;
 }
 
 export interface LibraryItem {
@@ -48,6 +85,9 @@ export interface LessonPlan {
   videoUrlCustom?: string;
   videoTituloCustom?: string;
   criadoEm: string;
+  liberadaParaAlunos: boolean;
+  autorizadoPor?: string;
+  ownerId?: string;
 }
 
 export interface QuizQuestion {

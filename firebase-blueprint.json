@@ -1,0 +1,428 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user account and authorized school role managed by Gestor Escolar.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["gestor", "professor", "estudante", "pendente"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["autorizado", "pendente", "suspenso"]
+        },
+        "turmaNome": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "etapa": {
+          "type": "string",
+          "enum": ["Fundamental I", "Fundamental II", "Ensino Médio", "Geral"]
+        },
+        "assignmentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "status",
+        "turmaNome",
+        "etapa",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoleAssignment": {
+      "title": "RoleAssignment",
+      "description": "Email-to-role pre-authorization created exclusively by Gestor Escolar to designate professors and students.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["gestor", "professor", "estudante"]
+        },
+        "etapa": {
+          "type": "string",
+          "enum": ["Fundamental I", "Fundamental II", "Ensino Médio", "Geral"]
+        },
+        "turmaNome": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "ativo": {
+          "type": "boolean"
+        },
+        "assignedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "email",
+        "nome",
+        "role",
+        "etapa",
+        "turmaNome",
+        "ativo",
+        "assignedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LessonPlanDoc": {
+      "title": "LessonPlanDoc",
+      "description": "Teacher lesson plan with explicit student authorization flag (liberadaParaAlunos) preventing early student access.",
+      "type": "object",
+      "properties": {
+        "titulo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "disciplina": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "etapa": {
+          "type": "string",
+          "enum": ["Fundamental I", "Fundamental II", "Ensino Médio"]
+        },
+        "serie": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "tema": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 400
+        },
+        "objetivos": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 1500
+        },
+        "roteiro": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4000
+        },
+        "recursoId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "videoUrlCustom": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "videoTituloCustom": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "criadoEm": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 30
+        },
+        "liberadaParaAlunos": {
+          "type": "boolean"
+        },
+        "autorizadoPor": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "titulo",
+        "disciplina",
+        "etapa",
+        "serie",
+        "tema",
+        "objetivos",
+        "roteiro",
+        "recursoId",
+        "videoUrlCustom",
+        "videoTituloCustom",
+        "criadoEm",
+        "liberadaParaAlunos",
+        "autorizadoPor",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityAccessConfig": {
+      "title": "ActivityAccessConfig",
+      "description": "Global student release controls managed by teachers and school coordinators.",
+      "type": "object",
+      "properties": {
+        "quizLiberado": {
+          "type": "boolean"
+        },
+        "praticaSinaisLiberada": {
+          "type": "boolean"
+        },
+        "bibliotecaLiberadaParaAlunos": {
+          "type": "boolean"
+        },
+        "atualizadoPor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "quizLiberado",
+        "praticaSinaisLiberada",
+        "bibliotecaLiberadaParaAlunos",
+        "atualizadoPor",
+        "updatedAt"
+      ]
+    },
+    "SchoolClassDoc": {
+      "title": "SchoolClassDoc",
+      "description": "School class entry with aggregate participation (no student PII).",
+      "type": "object",
+      "properties": {
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "etapa": {
+          "type": "string",
+          "enum": ["Fundamental I", "Fundamental II", "Ensino Médio"]
+        },
+        "docente": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "disciplina": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "participacao": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "nome",
+        "etapa",
+        "docente",
+        "disciplina",
+        "participacao",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SchoolInfoDoc": {
+      "title": "SchoolInfoDoc",
+      "description": "Institution metadata managed by Gestor Escolar.",
+      "type": "object",
+      "properties": {
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "rede": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "uf": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["nome", "rede", "uf", "updatedBy", "updatedAt"]
+    },
+    "CustomVideoDoc": {
+      "title": "CustomVideoDoc",
+      "description": "Teacher-attached supplemental YouTube video for a library activity.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "videoId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "titulo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "canal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "url": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 300
+        },
+        "dicaAplicacao": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "itemId",
+        "videoId",
+        "titulo",
+        "canal",
+        "url",
+        "dicaAplicacao",
+        "ownerId",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "User accounts with Gestor-assigned roles and approval status."
+    },
+    "/roleAssignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/RoleAssignment" },
+      "description": "Pre-authorized email-to-role assignments created by Gestor Escolar."
+    },
+    "/lessonPlans/{planId}": {
+      "schema": { "$ref": "#/entities/LessonPlanDoc" },
+      "description": "Lesson plans with explicit liberadaParaAlunos gate for students."
+    },
+    "/activityAccessConfig/{configId}": {
+      "schema": { "$ref": "#/entities/ActivityAccessConfig" },
+      "description": "Release flags for quizzes, sign recognition practice, and library."
+    },
+    "/schoolClasses/{classId}": {
+      "schema": { "$ref": "#/entities/SchoolClassDoc" },
+      "description": "Aggregate class registry managed by Gestor Escolar."
+    },
+    "/schoolSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SchoolInfoDoc" },
+      "description": "School metadata managed by Gestor Escolar."
+    },
+    "/customVideos/{videoDocId}": {
+      "schema": { "$ref": "#/entities/CustomVideoDoc" },
+      "description": "Teacher-curated YouTube videos attached to library items."
+    }
+  }
+}

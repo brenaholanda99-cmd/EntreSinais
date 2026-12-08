@@ -3,12 +3,14 @@ import {
   CheckCircle2,
   ExternalLink,
   HelpCircle,
+  Lock,
   MonitorPlay,
   RotateCcw,
   Video,
   XCircle,
 } from 'lucide-react';
 import type {
+  ActivityAccessConfig,
   LessonPlan,
   LibraryItem,
   ProjectionPayload,
@@ -26,6 +28,8 @@ interface EstudanteViewProps {
   customVideosMap: Record<string, YouTubeVideoRef[]>;
   quizzes: QuizQuestion[];
   signItems: SignPracticeItem[];
+  activityConfig: ActivityAccessConfig;
+  isTeacherPreview: boolean;
   quizIndex: number;
   onChangeQuizIndex: (index: number) => void;
   onProject: (payload: ProjectionPayload) => void;
@@ -39,6 +43,8 @@ export function EstudanteView({
   customVideosMap,
   quizzes,
   signItems,
+  activityConfig,
+  isTeacherPreview,
   quizIndex,
   onChangeQuizIndex,
   onProject,
@@ -51,14 +57,19 @@ export function EstudanteView({
   const [quizSessionResults, setQuizSessionResults] = useState<Record<string, boolean>>({});
   const [openActivityVideoId, setOpenActivityVideoId] = useState<string | null>(null);
 
+  const releasedPlans = useMemo(
+    () => planos.filter((p) => p.liberadaParaAlunos),
+    [planos]
+  );
+
   const atribuicoes = useMemo(
-    () => planos.filter((p) => !etapaFiltro || p.etapa === etapaFiltro),
-    [planos, etapaFiltro]
+    () => releasedPlans.filter((p) => !etapaFiltro || p.etapa === etapaFiltro),
+    [releasedPlans, etapaFiltro]
   );
 
   const filteredQuizzes = useMemo(() => {
     const byStage = quizzes.filter((q) => !etapaFiltro || q.etapa === etapaFiltro);
-    if (quizScope === 'todas') {
+    if (isTeacherPreview && quizScope === 'todas') {
       return byStage;
     }
 
@@ -73,8 +84,13 @@ export function EstudanteView({
         assignedDisciplines.has(q.disciplina.trim().toLowerCase())
     );
 
+    // For students, NEVER fall back to unreleased questions if no released activities match
+    if (!isTeacherPreview) {
+      return matched;
+    }
+
     return matched.length > 0 ? matched : byStage;
-  }, [quizzes, etapaFiltro, quizScope, atribuicoes]);
+  }, [quizzes, etapaFiltro, quizScope, atribuicoes, isTeacherPreview]);
 
   const safeIndex = filteredQuizzes.length > 0 ? quizIndex % filteredQuizzes.length : 0;
   const currentQuiz = filteredQuizzes[safeIndex];
@@ -188,22 +204,35 @@ export function EstudanteView({
         públicos nem coleta de dados pessoais.
       </div>
 
+      {isTeacherPreview && (
+        <div className="rounded-xl border border-[var(--es-amber)] bg-[var(--es-amber-soft)] p-4 text-xs sm:text-sm text-[var(--es-text)]">
+          <strong className="text-[var(--es-amber-text)]">Pré-visualização docente:</strong> Os
+          estudantes enxergam apenas os planos marcados como <em>Liberada para alunos</em> e os
+          módulos autorizados na Área do Professor.
+        </div>
+      )}
+
       {/* Bloco 1: Atividades Atribuídas + Quiz Baseado nos Vídeos */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[0.9fr_1.15fr] items-start">
         {/* Atividades atribuídas */}
         <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-4">
           <div>
-            <p className="text-xs font-semibold text-[var(--es-blue)]">Trilha da Turma</p>
+            <p className="text-xs font-semibold text-[var(--es-blue)]">Trilha Autorizada da Turma</p>
             <h2 className="mt-0.5 text-lg font-extrabold text-[var(--es-blue-dark)]">
-              Atividades atribuídas pelo professor
+              Atividades liberadas pelo professor
             </h2>
           </div>
 
           {atribuicoes.length === 0 ? (
-            <p className="text-sm text-[var(--es-muted)]">
-              Nenhuma atividade atribuída para esta etapa no momento. Experimente o Quiz ao lado ou
-              altere o filtro acima.
-            </p>
+            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] p-5 text-center space-y-2">
+              <Lock className="h-6 w-6 mx-auto text-[var(--es-amber-text)]" aria-hidden="true" />
+              <p className="text-sm font-bold text-[var(--es-blue-dark)]">
+                Nenhuma atividade liberada ainda
+              </p>
+              <p className="text-xs text-[var(--es-muted)] leading-relaxed">
+                Seu professor precisa autorizar a atividade antes da liberação para a turma.
+              </p>
+            </div>
           ) : (
             <div className="space-y-3">
               {atribuicoes.map((ativ) => {
@@ -280,63 +309,78 @@ export function EstudanteView({
               </h2>
             </div>
 
-            <div
-              role="group"
-              aria-label="Escopo das questões do quiz"
-              className="flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] p-1"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setQuizScope('atribuidas');
-                  setSelectedAnswer(null);
-                  setShowQuizHint(false);
-                  setShowQuizVideo(false);
-                }}
-                className={`rounded-md px-2.5 py-1 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  quizScope === 'atribuidas'
-                    ? 'bg-[var(--es-btn-blue)] text-white'
-                    : 'text-[var(--es-text)] hover:bg-[var(--es-surface)]'
-                }`}
+            {isTeacherPreview && (
+              <div
+                role="group"
+                aria-label="Escopo das questões do quiz"
+                className="flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] p-1"
               >
-                Das aulas atribuídas
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setQuizScope('todas');
-                  setSelectedAnswer(null);
-                  setShowQuizHint(false);
-                  setShowQuizVideo(false);
-                }}
-                className={`rounded-md px-2.5 py-1 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  quizScope === 'todas'
-                    ? 'bg-[var(--es-btn-blue)] text-white'
-                    : 'text-[var(--es-text)] hover:bg-[var(--es-surface)]'
-                }`}
-              >
-                Todas ({quizzes.length})
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuizScope('atribuidas');
+                    setSelectedAnswer(null);
+                    setShowQuizHint(false);
+                    setShowQuizVideo(false);
+                  }}
+                  className={`rounded-md px-2.5 py-1 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    quizScope === 'atribuidas'
+                      ? 'bg-[var(--es-btn-blue)] text-white'
+                      : 'text-[var(--es-text)] hover:bg-[var(--es-surface)]'
+                  }`}
+                >
+                  Apenas liberadas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuizScope('todas');
+                    setSelectedAnswer(null);
+                    setShowQuizHint(false);
+                    setShowQuizVideo(false);
+                  }}
+                  className={`rounded-md px-2.5 py-1 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    quizScope === 'todas'
+                      ? 'bg-[var(--es-btn-blue)] text-white'
+                      : 'text-[var(--es-text)] hover:bg-[var(--es-surface)]'
+                  }`}
+                >
+                  Todas ({quizzes.length})
+                </button>
+              </div>
+            )}
           </div>
 
-          {currentQuiz && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold tabular-nums">
-              <span className="text-[var(--es-blue)]">
-                Questão {safeIndex + 1} de {filteredQuizzes.length} · {currentQuiz.disciplina} (
-                {currentQuiz.etapa})
-              </span>
-              <span className="text-[var(--es-green)]">
-                Acertos na sessão: {quizCorrectCount} / {quizAnsweredCount}
-              </span>
+          {!activityConfig.quizLiberado && !isTeacherPreview ? (
+            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] p-6 text-center space-y-2">
+              <Lock className="h-7 w-7 mx-auto text-[var(--es-amber-text)]" aria-hidden="true" />
+              <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
+                Quiz aguardando liberação do professor
+              </h3>
+              <p className="text-xs text-[var(--es-muted)] max-w-md mx-auto leading-relaxed">
+                O docente ainda não autorizou a abertura do quiz para esta turma. Assim que for
+                liberado na aula, as questões aparecerão aqui.
+              </p>
             </div>
-          )}
-
-          {!currentQuiz ? (
-            <p className="text-sm text-[var(--es-muted)]">
-              Sem questões cadastradas para este filtro.
-            </p>
           ) : (
+            <>
+              {currentQuiz && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold tabular-nums">
+                  <span className="text-[var(--es-blue)]">
+                    Questão {safeIndex + 1} de {filteredQuizzes.length} · {currentQuiz.disciplina} (
+                    {currentQuiz.etapa})
+                  </span>
+                  <span className="text-[var(--es-green)]">
+                    Acertos na sessão: {quizCorrectCount} / {quizAnsweredCount}
+                  </span>
+                </div>
+              )}
+
+              {!currentQuiz ? (
+                <p className="text-sm text-[var(--es-muted)]">
+                  Nenhuma questão disponível para as atividades liberadas até o momento.
+                </p>
+              ) : (
             <div className="space-y-4">
               {/* Contexto da Atividade e Vídeo Referência */}
               <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-blue-soft)] p-3.5 space-y-2">
@@ -494,12 +538,27 @@ export function EstudanteView({
                 </button>
               </div>
             </div>
+              )}
+            </>
           )}
         </div>
       </div>
 
       {/* Bloco 2: Atividade Interativa com Imagens de Sinais */}
-      <SignIdentificationActivity items={signItems} onProject={onProject} />
+      {activityConfig.praticaSinaisLiberada || isTeacherPreview ? (
+        <SignIdentificationActivity items={signItems} onProject={onProject} />
+      ) : (
+        <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 text-center space-y-2">
+          <Lock className="h-7 w-7 mx-auto text-[var(--es-amber-text)]" aria-hidden="true" />
+          <h2 className="text-lg font-extrabold text-[var(--es-blue-dark)]">
+            Prática Visual de Sinais aguardando autorização
+          </h2>
+          <p className="text-sm text-[var(--es-muted)] max-w-lg mx-auto">
+            O professor ainda não liberou a atividade interativa de identificação de sinais para os
+            estudantes.
+          </p>
+        </div>
+      )}
     </section>
   );
 }

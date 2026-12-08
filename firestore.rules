@@ -1,0 +1,390 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && (
+        request.auth.token.email.lower() == 'gabrieljoseholanda19@gmail.com' ||
+        request.auth.token.email.lower() == 'brenaholanda99@gmail.com'
+      );
+    }
+
+    function hasUserDoc() {
+      return isVerified() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isGestor() {
+      return isBootstrappedAdmin() || (
+        hasUserDoc() &&
+        currentUserData().role == 'gestor' &&
+        currentUserData().status == 'autorizado'
+      );
+    }
+
+    function isProfessorOrGestor() {
+      return isGestor() || (
+        hasUserDoc() &&
+        currentUserData().role == 'professor' &&
+        currentUserData().status == 'autorizado'
+      );
+    }
+
+    function isAuthorizedEstudante() {
+      return hasUserDoc() &&
+        currentUserData().role == 'estudante' &&
+        currentUserData().status == 'autorizado';
+    }
+
+    function isValidStage(etapa) {
+      return etapa in ['Fundamental I', 'Fundamental II', 'Ensino Médio'];
+    }
+
+    function isValidUserStage(etapa) {
+      return etapa in ['Fundamental I', 'Fundamental II', 'Ensino Médio', 'Geral'];
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserAccount(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'status', 'turmaNome', 'etapa', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'status', 'turmaNome', 'etapa', 'assignmentId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['gestor', 'professor', 'estudante', 'pendente'] &&
+        data.status in ['autorizado', 'pendente', 'suspenso'] &&
+        data.turmaNome is string && data.turmaNome.size() <= 80 &&
+        isValidUserStage(data.etapa) &&
+        (!('assignmentId' in data) || (data.assignmentId is string && data.assignmentId.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRoleAssignment(data) {
+      return data.keys().hasAll([
+          'email', 'nome', 'role', 'etapa', 'turmaNome', 'ativo', 'assignedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'email', 'nome', 'role', 'etapa', 'turmaNome', 'ativo', 'assignedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 120 &&
+        data.role in ['gestor', 'professor', 'estudante'] &&
+        isValidUserStage(data.etapa) &&
+        data.turmaNome is string && data.turmaNome.size() <= 80 &&
+        data.ativo is bool &&
+        isValidId(data.assignedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLessonPlan(data) {
+      return data.keys().hasAll([
+          'titulo', 'disciplina', 'etapa', 'serie', 'tema', 'objetivos', 'roteiro',
+          'recursoId', 'videoUrlCustom', 'videoTituloCustom', 'criadoEm',
+          'liberadaParaAlunos', 'autorizadoPor', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'titulo', 'disciplina', 'etapa', 'serie', 'tema', 'objetivos', 'roteiro',
+          'recursoId', 'videoUrlCustom', 'videoTituloCustom', 'criadoEm',
+          'liberadaParaAlunos', 'autorizadoPor', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.titulo is string && data.titulo.size() >= 2 && data.titulo.size() <= 160 &&
+        data.disciplina is string && data.disciplina.size() >= 2 && data.disciplina.size() <= 80 &&
+        isValidStage(data.etapa) &&
+        data.serie is string && data.serie.size() >= 1 && data.serie.size() <= 60 &&
+        data.tema is string && data.tema.size() >= 2 && data.tema.size() <= 400 &&
+        data.objetivos is string && data.objetivos.size() >= 2 && data.objetivos.size() <= 1500 &&
+        data.roteiro is string && data.roteiro.size() >= 2 && data.roteiro.size() <= 4000 &&
+        data.recursoId is string && data.recursoId.size() <= 80 &&
+        data.videoUrlCustom is string && data.videoUrlCustom.size() <= 300 &&
+        data.videoTituloCustom is string && data.videoTituloCustom.size() <= 160 &&
+        data.criadoEm is string && data.criadoEm.size() >= 4 && data.criadoEm.size() <= 30 &&
+        data.liberadaParaAlunos is bool &&
+        data.autorizadoPor is string && data.autorizadoPor.size() <= 120 &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivityAccessConfig(data) {
+      return data.keys().hasAll([
+          'quizLiberado', 'praticaSinaisLiberada', 'bibliotecaLiberadaParaAlunos', 'atualizadoPor', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'quizLiberado', 'praticaSinaisLiberada', 'bibliotecaLiberadaParaAlunos', 'atualizadoPor', 'updatedAt'
+        ]) &&
+        data.quizLiberado is bool &&
+        data.praticaSinaisLiberada is bool &&
+        data.bibliotecaLiberadaParaAlunos is bool &&
+        data.atualizadoPor is string && data.atualizadoPor.size() >= 1 && data.atualizadoPor.size() <= 120 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolClass(data) {
+      return data.keys().hasAll([
+          'nome', 'etapa', 'docente', 'disciplina', 'participacao', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nome', 'etapa', 'docente', 'disciplina', 'participacao', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 80 &&
+        isValidStage(data.etapa) &&
+        data.docente is string && data.docente.size() >= 1 && data.docente.size() <= 120 &&
+        data.disciplina is string && data.disciplina.size() >= 1 && data.disciplina.size() <= 80 &&
+        data.participacao is string && data.participacao.size() >= 1 && data.participacao.size() <= 10 &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolInfo(data) {
+      return data.keys().hasAll(['nome', 'rede', 'uf', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['nome', 'rede', 'uf', 'updatedBy', 'updatedAt']) &&
+        data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 140 &&
+        data.rede is string && data.rede.size() >= 1 && data.rede.size() <= 80 &&
+        data.uf is string && data.uf.size() >= 1 && data.uf.size() <= 60 &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCustomVideo(data) {
+      return data.keys().hasAll([
+          'itemId', 'videoId', 'titulo', 'canal', 'url', 'dicaAplicacao', 'ownerId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'itemId', 'videoId', 'titulo', 'canal', 'url', 'dicaAplicacao', 'ownerId', 'createdAt'
+        ]) &&
+        data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 80 &&
+        data.videoId is string && data.videoId.size() >= 5 && data.videoId.size() <= 20 &&
+        data.videoId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 160 &&
+        data.canal is string && data.canal.size() >= 1 && data.canal.size() <= 100 &&
+        data.url is string && data.url.size() >= 10 && data.url.size() <= 300 &&
+        data.dicaAplicacao is string && data.dicaAplicacao.size() >= 1 && data.dicaAplicacao.size() <= 400 &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp;
+    }
+
+    function matchesValidRoleAssignment(data) {
+      return 'assignmentId' in data &&
+        isValidId(data.assignmentId) &&
+        exists(/databases/$(database)/documents/roleAssignments/$(data.assignmentId)) &&
+        get(/databases/$(database)/documents/roleAssignments/$(data.assignmentId)).data.ativo == true &&
+        get(/databases/$(database)/documents/roleAssignments/$(data.assignmentId)).data.email == request.auth.token.email.lower() &&
+        data.role == get(/databases/$(database)/documents/roleAssignments/$(data.assignmentId)).data.role &&
+        data.status == 'autorizado';
+    }
+
+    // --- Collection Rules ---
+
+    // 1. User Accounts (PII protected: owner or Gestor only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isGestor());
+      allow list: if isGestor();
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().email.lower() == request.auth.token.email.lower() &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (isBootstrappedAdmin() && incoming().role == 'gestor' && incoming().status == 'autorizado') ||
+          matchesValidRoleAssignment(incoming()) ||
+          (incoming().role == 'pendente' && incoming().status == 'pendente')
+        );
+
+      allow update: if isValidId(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isGestor() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'status', 'turmaNome', 'etapa', 'assignmentId', 'displayName', 'updatedAt'
+            ])
+          ) ||
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          ) ||
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'status', 'turmaNome', 'etapa', 'assignmentId', 'displayName', 'updatedAt'
+            ]) &&
+            matchesValidRoleAssignment(incoming())
+          )
+        );
+
+      allow delete: if isValidId(userId) && isGestor();
+    }
+
+    // 2. Role Assignments (Gestor designates who is professor or student)
+    match /roleAssignments/{assignmentId} {
+      allow get: if isValidId(assignmentId) && isVerified() && (
+        isGestor() || existing().email == request.auth.token.email.lower()
+      );
+      allow list: if isVerified() && (
+        isGestor() || existing().email == request.auth.token.email.lower()
+      );
+
+      allow create: if isValidId(assignmentId) &&
+        isGestor() &&
+        isValidRoleAssignment(incoming()) &&
+        incoming().assignedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(assignmentId) &&
+        isGestor() &&
+        isValidRoleAssignment(incoming()) &&
+        incoming().assignedBy == existing().assignedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'email', 'nome', 'role', 'etapa', 'turmaNome', 'ativo', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(assignmentId) && isGestor();
+    }
+
+    // 3. Lesson Plans (Students strictly blocked unless liberadaParaAlunos == true)
+    match /lessonPlans/{planId} {
+      allow get: if isValidId(planId) && (
+        isProfessorOrGestor() ||
+        (isAuthorizedEstudante() && existing().liberadaParaAlunos == true)
+      );
+      allow list: if isProfessorOrGestor() ||
+        (isAuthorizedEstudante() && existing().liberadaParaAlunos == true);
+
+      allow create: if isValidId(planId) &&
+        isProfessorOrGestor() &&
+        isValidLessonPlan(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(planId) &&
+        isProfessorOrGestor() &&
+        isValidLessonPlan(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'titulo', 'disciplina', 'etapa', 'serie', 'tema', 'objetivos', 'roteiro',
+          'recursoId', 'videoUrlCustom', 'videoTituloCustom', 'liberadaParaAlunos',
+          'autorizadoPor', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(planId) && isProfessorOrGestor();
+    }
+
+    // 4. Activity Access Config (Quizzes & Visual Sign Practice authorization)
+    match /activityAccessConfig/{configId} {
+      allow get: if isValidId(configId) && (isProfessorOrGestor() || isAuthorizedEstudante());
+      allow list: if false;
+
+      allow create, update: if isValidId(configId) &&
+        isProfessorOrGestor() &&
+        isValidActivityAccessConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // 5. School Classes (Aggregate metrics only, Gestor manages)
+    match /schoolClasses/{classId} {
+      allow get, list: if isProfessorOrGestor();
+
+      allow create: if isValidId(classId) &&
+        isGestor() &&
+        isValidSchoolClass(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(classId) &&
+        isGestor() &&
+        isValidSchoolClass(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'nome', 'etapa', 'docente', 'disciplina', 'participacao', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(classId) && isGestor();
+    }
+
+    // 6. School Info (Gestor manages)
+    match /schoolSettings/{settingId} {
+      allow get: if isProfessorOrGestor() || isAuthorizedEstudante();
+      allow list: if false;
+
+      allow create, update: if isValidId(settingId) &&
+        isGestor() &&
+        isValidSchoolInfo(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // 7. Custom Videos attached to Library items
+    match /customVideos/{videoDocId} {
+      allow get, list: if isProfessorOrGestor() || isAuthorizedEstudante();
+
+      allow create: if isValidId(videoDocId) &&
+        isProfessorOrGestor() &&
+        isValidCustomVideo(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(videoDocId) && isProfessorOrGestor();
+    }
+  }
+}

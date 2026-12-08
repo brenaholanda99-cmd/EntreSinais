@@ -332,6 +332,8 @@ export const PLANOS_INICIAIS: LessonPlan[] = [
       'Etapa 1 (10 min): Apresentação visual do esquema celular e exibição do vídeo do IFSC no projetor.\nEtapa 2 (15 min): Demonstração de classificadores de fronteira (membrana) e fluxo de substâncias.\nEtapa 3 (15 min): Duplas explicam a função de uma organela sem usar oralidade, explorando o espaço de sinalização.\nEtapa 4 (10 min): Síntese escrita no caderno conectando os conceitos.',
     recursoId: 'lib-6',
     criadoEm: 'Exemplo do sistema',
+    liberadaParaAlunos: true,
+    autorizadoPor: 'Modelo inicial',
   },
   {
     id: 'plano-2',
@@ -346,6 +348,8 @@ export const PLANOS_INICIAIS: LessonPlan[] = [
       'Etapa 1 (10 min): Situar passado, presente e futuro no eixo temporal corporal.\nEtapa 2 (20 min): Exibição comentada do vídeo "História do Surdo" (TV INES) e leitura dos marcos (1857 INES, 1880 Congresso de Milão, 2002 Lei da Libras).\nEtapa 3 (20 min): Roda de discussão sobre acessibilidade linguística na própria escola.',
     recursoId: 'lib-7',
     criadoEm: 'Exemplo do sistema',
+    liberadaParaAlunos: false,
+    autorizadoPor: '',
   },
 ];
 

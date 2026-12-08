@@ -1,10 +1,27 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Contrast, Menu, Moon, PauseCircle, PlayCircle, Sun, UserRound, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  Clock,
+  Contrast,
+  Lock,
+  LogOut,
+  Menu,
+  Moon,
+  PauseCircle,
+  PlayCircle,
+  RefreshCw,
+  ShieldAlert,
+  Sun,
+  UserRound,
+  X,
+} from 'lucide-react';
 import { BibliotecaView } from './components/BibliotecaView';
 import { EscolaView } from './components/EscolaView';
 import { EstudanteView } from './components/EstudanteView';
 import { ProfessorView } from './components/ProfessorView';
 import { ProjectionModal } from './components/ProjectionModal';
+import { SourcesCatalogSection } from './components/SourcesCatalogSection';
+import { VisitorPreviewView } from './components/VisitorPreviewView';
 import { WelcomeProfileScreen } from './components/WelcomeProfileScreen';
 import {
   BIBLIOTECA_INICIAL,
@@ -12,20 +29,51 @@ import {
   SIGN_PRACTICE_ITEMS,
   createInitialState,
 } from './data/initialData';
+import { auth, googleProvider } from './lib/firebase';
+import {
+  DEFAULT_ACTIVITY_CONFIG,
+  addCustomVideoToFirestore,
+  addSchoolClassToFirestore,
+  createRoleAssignment,
+  deleteCustomVideoFromFirestore,
+  deleteLessonPlanFromFirestore,
+  deleteRoleAssignment,
+  deleteSchoolClassFromFirestore,
+  fetchActivityAccessConfig,
+  fetchCustomVideosMap,
+  fetchLessonPlansForRole,
+  fetchSchoolClasses,
+  fetchSchoolInfo,
+  listRoleAssignments,
+  listUserAccounts,
+  saveActivityAccessConfig,
+  saveLessonPlanToFirestore,
+  saveSchoolInfo,
+  seedExamplePlansAndConfig,
+  syncSignedInUserProfile,
+  toggleLessonPlanAuthorization,
+  toggleRoleAssignmentActive,
+  updateUserRoleByGestor,
+} from './lib/firestoreService';
 import type {
-  AppState,
+  AccountRole,
+  AccountStatus,
+  ActivityAccessConfig,
   LessonPlan,
   LibraryItem,
   ProjectionPayload,
+  RoleAssignment,
   SchoolClass,
   SchoolInfo,
+  SchoolState,
   TeacherProfile,
+  UserAccount,
   UserRole,
+  UserStage,
   ViewId,
   YouTubeVideoRef,
 } from './types/entresinais';
 
-const STORAGE_KEY = 'entresinais_proto_v2';
 const PREFS_KEY = 'entresinais_prefs_v1';
 
 interface DisplayPrefs {
@@ -54,7 +102,7 @@ function loadDisplayPrefs(): DisplayPrefs {
 }
 
 const ROLE_LABELS: Record<UserRole, string> = {
-  visitante: 'Visitante',
+  visitante: 'Visitante (Apresentação)',
   professor: 'Professor',
   estudante: 'Estudante',
   gestor: 'Gestor Escolar',
@@ -67,29 +115,28 @@ const ROLE_DEFAULT_VIEW: Record<UserRole, ViewId> = {
   gestor: 'escola',
 };
 
-function loadInitialState(): AppState {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved) as Partial<AppState>;
-      const fallback = createInitialState();
-      return {
-        ...fallback,
-        ...parsed,
-        customLibraryVideos: parsed.customLibraryVideos || {},
-      };
-    }
-  } catch {
-    // Fallback para armazenamento bloqueado
-  }
-  return createInitialState();
-}
-
 export default function App() {
-  const [state, setState] = useState<AppState>(() => loadInitialState());
+  const [authReady, setAuthReady] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [account, setAccount] = useState<UserAccount | null>(null);
+  const [visitorMode, setVisitorMode] = useState(false);
   const [showWelcomeScreen, setShowWelcomeScreen] = useState(true);
   const [activeView, setActiveView] = useState<ViewId>('inicio');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const [planos, setPlanos] = useState<LessonPlan[]>([]);
+  const [activityConfig, setActivityConfig] = useState<ActivityAccessConfig>(
+    DEFAULT_ACTIVITY_CONFIG
+  );
+  const [customLibraryVideos, setCustomLibraryVideos] = useState<
+    Record<string, YouTubeVideoRef[]>
+  >({});
+  const [escola, setEscola] = useState<SchoolState>(() => createInitialState().escola);
+  const [userAccounts, setUserAccounts] = useState<UserAccount[]>([]);
+  const [roleAssignments, setRoleAssignments] = useState<RoleAssignment[]>([]);
+  const [quizIndex, setQuizIndex] = useState(0);
+  const [profConta, setProfConta] = useState<TeacherProfile>(() => createInitialState().profConta);
 
   const [initialPrefs] = useState<DisplayPrefs>(() => loadDisplayPrefs());
   const [fontScale, setFontScale] = useState(initialPrefs.fontScale);
@@ -100,14 +147,88 @@ export default function App() {
   const [draftFromLibrary, setDraftFromLibrary] = useState<LibraryItem | null>(null);
   const [projectionPayload, setProjectionPayload] = useState<ProjectionPayload | null>(null);
   const [toastMessage, setToastMessage] = useState('');
+  const [syncError, setSyncError] = useState('');
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+  }, []);
+
+  const loadAuthorizedWorkspace = useCallback(async (acc: UserAccount) => {
+    if (acc.status !== 'autorizado' || acc.role === 'pendente') {
+      setPlanos([]);
+      setUserAccounts([]);
+      setRoleAssignments([]);
+      return;
+    }
+
+    setSyncError('');
+    try {
+      const [loadedPlans, loadedConfig, loadedVideos] = await Promise.all([
+        fetchLessonPlansForRole(acc.role),
+        fetchActivityAccessConfig(),
+        fetchCustomVideosMap(),
+      ]);
+      setPlanos(loadedPlans);
+      setActivityConfig(loadedConfig);
+      setCustomLibraryVideos(loadedVideos);
+
+      if (acc.role === 'professor' || acc.role === 'gestor') {
+        const [schoolInfo, schoolClasses] = await Promise.all([
+          fetchSchoolInfo(),
+          fetchSchoolClasses(),
+        ]);
+        setEscola({ info: schoolInfo, turmas: schoolClasses });
+      }
+
+      if (acc.role === 'gestor') {
+        const [usersList, assignmentsList] = await Promise.all([
+          listUserAccounts(),
+          listRoleAssignments(),
+        ]);
+        setUserAccounts(usersList);
+        setRoleAssignments(assignmentsList);
+      }
+
+      setProfConta((prev) => ({
+        ...prev,
+        nome: acc.displayName || prev.nome,
+      }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setSyncError(msg);
+    }
+  }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignora erro de modo privado restrito
-    }
-  }, [state]);
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (!fbUser) {
+        setAccount(null);
+        setPlanos([]);
+        setUserAccounts([]);
+        setRoleAssignments([]);
+        setAuthReady(true);
+        return;
+      }
+
+      try {
+        const synced = await syncSignedInUserProfile(fbUser);
+        setAccount(synced);
+        if (synced.status === 'autorizado' && synced.role !== 'pendente') {
+          await loadAuthorizedWorkspace(synced);
+        }
+      } catch (err) {
+        setAuthError(
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível verificar sua conta no momento.'
+        );
+      } finally {
+        setAuthReady(true);
+      }
+    });
+
+    return unsubscribe;
+  }, [loadAuthorizedWorkspace]);
 
   useEffect(() => {
     try {
@@ -138,137 +259,376 @@ export default function App() {
 
   useEffect(() => {
     if (!toastMessage) return;
-    const timer = window.setTimeout(() => setToastMessage(''), 3200);
+    const timer = window.setTimeout(() => setToastMessage(''), 3400);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
-  const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-  }, []);
+  const effectiveRole: UserRole = useMemo(() => {
+    if (visitorMode || !account || account.status !== 'autorizado' || account.role === 'pendente') {
+      return 'visitante';
+    }
+    return account.role;
+  }, [visitorMode, account]);
+
+  const allowedViews = useMemo<ViewId[]>(() => {
+    if (effectiveRole === 'gestor') {
+      return ['inicio', 'biblioteca', 'professor', 'estudante', 'escola', 'sobre'];
+    }
+    if (effectiveRole === 'professor') {
+      return ['inicio', 'biblioteca', 'professor', 'estudante', 'sobre'];
+    }
+    if (effectiveRole === 'estudante') {
+      return activityConfig.bibliotecaLiberadaParaAlunos
+        ? ['inicio', 'biblioteca', 'estudante', 'sobre']
+        : ['inicio', 'estudante', 'sobre'];
+    }
+    return ['inicio', 'previa', 'sobre'];
+  }, [effectiveRole, activityConfig.bibliotecaLiberadaParaAlunos]);
 
   const navigateTo = useCallback(
     (view: ViewId) => {
-      setActiveView(view);
+      const target = allowedViews.includes(view) ? view : allowedViews[0];
+      setActiveView(target);
       setMobileNavOpen(false);
       window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
     },
-    [reduceMotion]
+    [allowedViews, reduceMotion]
   );
 
-  const handleChangeRole = (role: UserRole) => {
-    setState((prev) => ({ ...prev, role }));
+  // Ensure activeView always remains within allowedViews if role/config changes
+  useEffect(() => {
+    if (!allowedViews.includes(activeView)) {
+      setActiveView(allowedViews[0]);
+    }
+  }, [allowedViews, activeView]);
+
+  const handleGoogleLogin = async (intendedPortal: 'gestor' | 'docente_discente') => {
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const synced = await syncSignedInUserProfile(result.user);
+      setAccount(synced);
+      setVisitorMode(false);
+
+      if (synced.status === 'suspenso') {
+        setShowWelcomeScreen(false);
+        return;
+      }
+
+      if (synced.status === 'pendente' || synced.role === 'pendente') {
+        setShowWelcomeScreen(false);
+        showToast('Conta registrada! Aguardando designação do Gestor Escolar.');
+        return;
+      }
+
+      await loadAuthorizedWorkspace(synced);
+
+      if (intendedPortal === 'gestor' && synced.role !== 'gestor') {
+        setAuthError(
+          `Esta conta (${synced.email}) está designada como ${
+            synced.role === 'professor' ? 'Professor' : 'Estudante'
+          }, não como Gestor Escolar. Você foi direcionado ao seu ambiente autorizado.`
+        );
+      }
+
+      setShowWelcomeScreen(false);
+      setActiveView(ROLE_DEFAULT_VIEW[synced.role]);
+      showToast(`Acesso autorizado como ${ROLE_LABELS[synced.role]}.`);
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code !== 'auth/popup-closed-by-user') {
+        setAuthError('Não foi possível concluir o login com o Google. Tente novamente.');
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleEnterAuthorizedApp = async () => {
+    if (!account) return;
+    setVisitorMode(false);
     setShowWelcomeScreen(false);
-    navigateTo(ROLE_DEFAULT_VIEW[role]);
-    showToast(`Visualizando como: ${ROLE_LABELS[role]}`);
+    if (account.status === 'autorizado' && account.role !== 'pendente') {
+      await loadAuthorizedWorkspace(account);
+      setActiveView(ROLE_DEFAULT_VIEW[account.role]);
+    }
   };
 
-  const handleAddCustomVideo = (itemId: string, video: YouTubeVideoRef) => {
-    setState((prev) => {
-      const existing = prev.customLibraryVideos[itemId] || [];
-      return {
-        ...prev,
-        customLibraryVideos: {
-          ...prev.customLibraryVideos,
-          [itemId]: [...existing, video],
-        },
-      };
-    });
+  const handleContinueAsVisitor = () => {
+    setVisitorMode(true);
+    setShowWelcomeScreen(false);
+    setActiveView('inicio');
   };
 
-  const handleRemoveCustomVideo = (itemId: string, videoId: string) => {
-    setState((prev) => {
-      const existing = prev.customLibraryVideos[itemId] || [];
-      return {
-        ...prev,
-        customLibraryVideos: {
-          ...prev.customLibraryVideos,
-          [itemId]: existing.filter((v) => v.id !== videoId),
-        },
-      };
-    });
+  const handleSignOut = async () => {
+    await signOut(auth);
+    setAccount(null);
+    setVisitorMode(false);
+    setAuthError('');
+    setShowWelcomeScreen(true);
+    setActiveView('inicio');
+    showToast('Sessão encerrada com segurança.');
   };
 
-  const handleSavePlan = (plan: LessonPlan, isEdit: boolean) => {
-    setState((prev) => ({
+  const handleRefreshAuthorization = async () => {
+    if (!auth.currentUser) return;
+    setAuthLoading(true);
+    try {
+      const synced = await syncSignedInUserProfile(auth.currentUser);
+      setAccount(synced);
+      if (synced.status === 'autorizado' && synced.role !== 'pendente') {
+        await loadAuthorizedWorkspace(synced);
+        setActiveView(ROLE_DEFAULT_VIEW[synced.role]);
+        showToast(`Acesso liberado como ${ROLE_LABELS[synced.role]}!`);
+      } else {
+        showToast('Seu acesso ainda aguarda designação pelo Gestor Escolar.');
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  // --- Handlers de Conteúdo e Autorização ---
+  const handleAddCustomVideo = async (itemId: string, video: YouTubeVideoRef) => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
+    const created = await addCustomVideoToFirestore(itemId, video, account.uid);
+    setCustomLibraryVideos((prev) => ({
       ...prev,
-      planos: isEdit
-        ? prev.planos.map((p) => (p.id === plan.id ? plan : p))
-        : [plan, ...prev.planos],
+      [itemId]: [...(prev[itemId] || []), created],
     }));
-    showToast(isEdit ? 'Plano de aula atualizado localmente!' : 'Plano de aula salvo localmente!');
   };
 
-  const handleDeletePlan = (id: string) => {
-    setState((prev) => ({
+  const handleRemoveCustomVideo = async (itemId: string, videoId: string) => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
+    const target = (customLibraryVideos[itemId] || []).find((v) => v.id === videoId);
+    if (target?.docId) {
+      await deleteCustomVideoFromFirestore(target.docId);
+    }
+    setCustomLibraryVideos((prev) => ({
       ...prev,
-      planos: prev.planos.filter((p) => p.id !== id),
+      [itemId]: (prev[itemId] || []).filter((v) => v.id !== videoId),
     }));
+  };
+
+  const handleSavePlan = async (plan: LessonPlan, isEdit: boolean) => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
+    const saved = await saveLessonPlanToFirestore(plan, account.uid, isEdit);
+    setPlanos((prev) =>
+      isEdit ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev]
+    );
+    showToast(isEdit ? 'Plano atualizado e salvo no banco!' : 'Plano criado e salvo!');
+  };
+
+  const handleTogglePlanAuthorization = async (planId: string, liberada: boolean) => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
+    const authorName = profConta.nome || account.displayName;
+    await toggleLessonPlanAuthorization(planId, liberada, authorName);
+    setPlanos((prev) =>
+      prev.map((p) =>
+        p.id === planId
+          ? { ...p, liberadaParaAlunos: liberada, autorizadoPor: liberada ? authorName : '' }
+          : p
+      )
+    );
+    showToast(
+      liberada
+        ? 'Atividade liberada para os estudantes!'
+        : 'Atividade bloqueada para acesso antecipado.'
+    );
+  };
+
+  const handleDeletePlan = async (id: string) => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
+    await deleteLessonPlanFromFirestore(id);
+    setPlanos((prev) => prev.filter((p) => p.id !== id));
     showToast('Plano removido.');
   };
 
-  const handleSaveProfile = (profile: TeacherProfile) => {
-    setState((prev) => ({ ...prev, profConta: profile }));
-    showToast('Perfil docente salvo apenas no navegador.');
+  const handleUpdateActivityConfig = async (nextConfig: ActivityAccessConfig) => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
+    const saved = await saveActivityAccessConfig(nextConfig);
+    setActivityConfig(saved);
+    showToast('Permissões de acesso dos estudantes atualizadas!');
   };
 
-  const handleUpdateSchoolInfo = (info: SchoolInfo) => {
-    setState((prev) => ({
-      ...prev,
-      escola: { ...prev.escola, info },
-    }));
-    showToast('Informações da instituição atualizadas localmente.');
+  const handleSeedExamples = async () => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
+    await seedExamplePlansAndConfig(
+      account.uid,
+      profConta.nome || account.displayName,
+      effectiveRole === 'gestor'
+    );
+    await loadAuthorizedWorkspace(account);
+    showToast('Atividades de exemplo carregadas (1 liberada e 1 bloqueada).');
   };
 
-  const handleAddClass = (turma: SchoolClass) => {
-    setState((prev) => ({
-      ...prev,
-      escola: {
-        ...prev.escola,
-        turmas: [...prev.escola.turmas, turma],
-      },
-    }));
-    showToast('Turma adicionada à demonstração local.');
+  const handleCreateRoleAssignment = async (input: {
+    email: string;
+    nome: string;
+    role: 'gestor' | 'professor' | 'estudante';
+    etapa: UserStage;
+    turmaNome: string;
+  }) => {
+    if (!account || effectiveRole !== 'gestor') return;
+    const created = await createRoleAssignment(input, account.uid);
+    setRoleAssignments((prev) => [created, ...prev]);
+    showToast(`E-mail ${created.email} pré-designado como ${ROLE_LABELS[created.role]}.`);
   };
 
-  const handleDeleteClass = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      escola: {
-        ...prev.escola,
-        turmas: prev.escola.turmas.filter((t) => t.id !== id),
-      },
-    }));
-    showToast('Turma removida da visualização local.');
+  const handleToggleRoleAssignment = async (id: string, ativo: boolean) => {
+    if (!account || effectiveRole !== 'gestor') return;
+    await toggleRoleAssignmentActive(id, ativo);
+    setRoleAssignments((prev) => prev.map((a) => (a.id === id ? { ...a, ativo } : a)));
+    showToast(ativo ? 'Designação reativada.' : 'Designação desativada.');
   };
 
-  const handleResetDemo = () => {
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignora
+  const handleDeleteRoleAssignment = async (id: string) => {
+    if (!account || effectiveRole !== 'gestor') return;
+    await deleteRoleAssignment(id);
+    setRoleAssignments((prev) => prev.filter((a) => a.id !== id));
+    showToast('Pré-autorização removida.');
+  };
+
+  const handleUpdateUserRole = async (
+    uid: string,
+    updates: {
+      role: AccountRole;
+      status: AccountStatus;
+      turmaNome: string;
+      etapa: UserStage;
     }
-    setState(createInitialState());
-    showToast('Dados iniciais do protótipo restaurados!');
+  ) => {
+    if (!account || effectiveRole !== 'gestor') return;
+    await updateUserRoleByGestor(uid, updates);
+    setUserAccounts((prev) => prev.map((u) => (u.uid === uid ? { ...u, ...updates } : u)));
+    showToast('Permissão do usuário atualizada com sucesso!');
   };
 
-  const navLinks: Array<{ id: ViewId; label: string }> = [
+  const handleUpdateSchoolInfo = async (info: SchoolInfo) => {
+    if (!account || effectiveRole !== 'gestor') return;
+    await saveSchoolInfo(info, account.uid);
+    setEscola((prev) => ({ ...prev, info }));
+    showToast('Informações da instituição salvas.');
+  };
+
+  const handleAddClass = async (turma: SchoolClass) => {
+    if (!account || effectiveRole !== 'gestor') return;
+    await addSchoolClassToFirestore(turma, account.uid);
+    setEscola((prev) => ({ ...prev, turmas: [...prev.turmas, turma] }));
+    showToast('Turma adicionada.');
+  };
+
+  const handleDeleteClass = async (id: string) => {
+    if (!account || effectiveRole !== 'gestor') return;
+    await deleteSchoolClassFromFirestore(id);
+    setEscola((prev) => ({ ...prev, turmas: prev.turmas.filter((t) => t.id !== id) }));
+    showToast('Turma removida.');
+  };
+
+  const allNavLinks: Array<{ id: ViewId; label: string }> = [
     { id: 'inicio', label: 'Início' },
+    { id: 'previa', label: 'Prévia' },
     { id: 'biblioteca', label: 'Biblioteca' },
     { id: 'estudante', label: 'Atividades' },
-    { id: 'escola', label: 'Escola' },
+    { id: 'escola', label: 'Escola & Acessos' },
     { id: 'sobre', label: 'Sobre' },
   ];
+  const navLinks: Array<{ id: ViewId; label: string }> = allNavLinks.filter((link) =>
+    allowedViews.includes(link.id)
+  );
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--es-bg)] text-[var(--es-text)] p-6">
+        <p className="text-sm font-bold text-[var(--es-blue-dark)]">
+          Verificando credenciais e permissões de acesso...
+        </p>
+      </div>
+    );
+  }
 
   if (showWelcomeScreen) {
     return (
       <WelcomeProfileScreen
-        currentRole={state.role}
-        onSelectRole={handleChangeRole}
+        authLoading={authLoading}
+        authError={authError}
+        currentAccount={account}
+        onGoogleLogin={handleGoogleLogin}
+        onEnterAuthorizedApp={handleEnterAuthorizedApp}
+        onContinueAsVisitor={handleContinueAsVisitor}
         onOpenAbout={() => {
+          setVisitorMode(true);
           setShowWelcomeScreen(false);
-          navigateTo('sobre');
+          setActiveView('sobre');
         }}
+        onSignOut={handleSignOut}
       />
+    );
+  }
+
+  // Tela dedicada se usuário logou com Google mas ainda NÃO foi designado pelo Gestor
+  if (
+    !visitorMode &&
+    account &&
+    (account.status === 'pendente' || account.role === 'pendente' || account.status === 'suspenso')
+  ) {
+    const isSuspended = account.status === 'suspenso';
+    return (
+      <div className="min-h-screen flex flex-col justify-between bg-[var(--es-bg)] text-[var(--es-text)] p-6">
+        <div className="mx-auto my-auto w-full max-w-lg rounded-2xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 sm:p-8 space-y-5 shadow-md">
+          <div className="flex items-center gap-3">
+            {isSuspended ? (
+              <ShieldAlert className="h-8 w-8 text-[var(--es-danger-text)] shrink-0" aria-hidden="true" />
+            ) : (
+              <Clock className="h-8 w-8 text-[var(--es-amber-text)] shrink-0" aria-hidden="true" />
+            )}
+            <div>
+              <p className="text-xs font-bold text-[var(--es-muted)]">{account.email}</p>
+              <h1 className="text-xl font-extrabold text-[var(--es-blue-dark)]">
+                {isSuspended
+                  ? 'Acesso suspenso pela gestão escolar'
+                  : 'Aguardando designação do Gestor Escolar'}
+              </h1>
+            </div>
+          </div>
+
+          <p className="text-sm text-[var(--es-muted)] leading-relaxed">
+            {isSuspended
+              ? 'Sua conta está temporariamente bloqueada pelo Gestor Escolar. Procure a coordenação da sua escola para regularizar seu acesso.'
+              : 'Para evitar acesso antecipado a atividades e planos de aula sem autorização prévia, o Gestor Escolar precisa designar primeiro se sua conta pertence a um Professor ou a um Estudante.'}
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-2">
+            {!isSuspended && (
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={handleRefreshAuthorization}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{authLoading ? 'Verificando...' : 'Já fui designado, verificar'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleContinueAsVisitor}
+              className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-4 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+            >
+              Conhecer como Visitante
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-danger-text)] hover:bg-[#B83A3A] hover:text-white cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Sair</span>
+            </button>
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -313,7 +673,7 @@ export default function App() {
             <span>EntreSinais</span>
           </button>
 
-          {/* Zona 2: 5 links de navegação */}
+          {/* Zona 2: Links permitidos pelo papel */}
           <nav
             aria-label="Navegação principal"
             className="hidden md:flex items-center gap-6 text-sm font-semibold text-[var(--es-muted)]"
@@ -337,15 +697,33 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zona 3: 1 ação primária + botão mobile */}
+          {/* Zona 3: 1 ação primária contextual + botão mobile */}
           <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => navigateTo('professor')}
-              className="hidden sm:inline-flex items-center rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              Área do Professor
-            </button>
+            {effectiveRole === 'professor' || effectiveRole === 'gestor' ? (
+              <button
+                type="button"
+                onClick={() => navigateTo('professor')}
+                className="hidden sm:inline-flex items-center rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Área do Professor
+              </button>
+            ) : effectiveRole === 'estudante' ? (
+              <button
+                type="button"
+                onClick={() => navigateTo('estudante')}
+                className="hidden sm:inline-flex items-center rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Minhas Atividades
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowWelcomeScreen(true)}
+                className="hidden sm:inline-flex items-center rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Entrar com Google
+              </button>
+            )}
 
             <button
               type="button"
@@ -386,17 +764,19 @@ export default function App() {
                 {link.label}
               </button>
             ))}
-            <button
-              type="button"
-              onClick={() => navigateTo('professor')}
-              className={`block w-full rounded-lg px-3 py-2 text-left text-sm font-bold cursor-pointer ${
-                activeView === 'professor'
-                  ? 'bg-[var(--es-btn-blue)] text-white'
-                  : 'bg-[var(--es-blue-soft)] text-[var(--es-blue-dark)]'
-              }`}
-            >
-              Área do Professor
-            </button>
+            {(effectiveRole === 'professor' || effectiveRole === 'gestor') && (
+              <button
+                type="button"
+                onClick={() => navigateTo('professor')}
+                className={`block w-full rounded-lg px-3 py-2 text-left text-sm font-bold cursor-pointer ${
+                  activeView === 'professor'
+                    ? 'bg-[var(--es-btn-blue)] text-white'
+                    : 'bg-[var(--es-blue-soft)] text-[var(--es-blue-dark)]'
+                }`}
+              >
+                Área do Professor
+              </button>
+            )}
           </nav>
         )}
       </header>
@@ -404,10 +784,11 @@ export default function App() {
       {/* Barra limpa de exibição, tema e acessibilidade */}
       <div className="no-print border-b border-[var(--es-border)] bg-[var(--es-bg)]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2 text-xs">
-          <div className="flex items-center gap-2 text-[var(--es-muted)]">
+          <div className="flex flex-wrap items-center gap-2 text-[var(--es-muted)]">
             <UserRound className="h-3.5 w-3.5 text-[var(--es-blue-dark)]" aria-hidden="true" />
             <span>
-              Perfil: <strong className="text-[var(--es-text)]">{ROLE_LABELS[state.role]}</strong>
+              Acesso: <strong className="text-[var(--es-text)]">{ROLE_LABELS[effectiveRole]}</strong>
+              {account && effectiveRole !== 'visitante' ? ` (${account.email})` : ''}
             </span>
             <span aria-hidden="true" className="text-[var(--es-border)]">
               ·
@@ -417,8 +798,22 @@ export default function App() {
               onClick={() => setShowWelcomeScreen(true)}
               className="font-semibold text-[var(--es-blue-dark)] hover:underline cursor-pointer whitespace-nowrap"
             >
-              Trocar perfil
+              Tela inicial
             </button>
+            {account && (
+              <>
+                <span aria-hidden="true" className="text-[var(--es-border)]">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="font-semibold text-[var(--es-danger-text)] hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  Sair
+                </button>
+              </>
+            )}
           </div>
 
           <div
@@ -522,6 +917,15 @@ export default function App() {
 
       {/* Conteúdo Principal */}
       <main id="conteudo-principal" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+        {syncError && (
+          <div
+            role="alert"
+            className="mb-6 rounded-xl border border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] p-4 text-xs font-semibold text-[var(--es-danger-text)]"
+          >
+            Erro ao sincronizar dados com o Firebase: {syncError}
+          </div>
+        )}
+
         {activeView === 'inicio' && (
           <div className="space-y-10">
             {/* Hero */}
@@ -547,28 +951,59 @@ export default function App() {
                     </p>
                     <p className="text-sm sm:text-base text-white/90 max-w-2xl leading-relaxed">
                       O <strong>EntreSinais</strong> apoia escolas públicas e privadas a trabalhar a
-                      Libras de maneira transversal, com planos de aula, atividades interativas e{' '}
-                      <strong>videoaulas do YouTube vinculadas</strong> para orientar professores que
-                      ainda estão dando os primeiros passos na língua de sinais.
+                      Libras de maneira transversal, com acesso controlado por perfil e liberação
+                      prévia das atividades pelos docentes.
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('biblioteca')}
-                      className="inline-flex items-center gap-2 rounded-lg bg-[#F0B85C] px-5 py-2.5 text-sm font-bold text-[#1C314B] hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
-                    >
-                      <PlayCircle className="h-4 w-4" aria-hidden="true" />
-                      <span>Explorar Biblioteca e Vídeos</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('professor')}
-                      className="rounded-lg border border-white/50 px-5 py-2.5 text-sm font-bold text-white hover:bg-white/15 transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      Área do Professor
-                    </button>
+                    {effectiveRole === 'professor' || effectiveRole === 'gestor' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => navigateTo('biblioteca')}
+                          className="inline-flex items-center gap-2 rounded-lg bg-[#F0B85C] px-5 py-2.5 text-sm font-bold text-[#1C314B] hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
+                        >
+                          <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                          <span>Explorar Biblioteca e Vídeos</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigateTo('professor')}
+                          className="rounded-lg border border-white/50 px-5 py-2.5 text-sm font-bold text-white hover:bg-white/15 transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          Área do Professor
+                        </button>
+                      </>
+                    ) : effectiveRole === 'estudante' ? (
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('estudante')}
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#F0B85C] px-5 py-2.5 text-sm font-bold text-[#1C314B] hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
+                      >
+                        <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                        <span>Abrir Minhas Atividades Liberadas</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => navigateTo('previa')}
+                          className="inline-flex items-center gap-2 rounded-lg bg-[#F0B85C] px-5 py-2.5 text-sm font-bold text-[#1C314B] hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
+                        >
+                          <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                          <span>Ver Prévia (Aula, Quiz e Fontes)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowWelcomeScreen(true)}
+                          className="inline-flex items-center gap-2 rounded-lg border border-white/50 px-5 py-2.5 text-sm font-bold text-white hover:bg-white/15 transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          <Lock className="h-4 w-4" aria-hidden="true" />
+                          <span>Entrar com Conta Escolar</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -589,179 +1024,184 @@ export default function App() {
                       mão, movimento, orientação e expressões não-manuais.
                     </li>
                     <li>
-                      <strong>Apoio audiovisual no YouTube:</strong> cada atividade traz vídeos
-                      educacionais reais para o docente observar sinais e aplicar com segurança.
+                      <strong>Controle pedagógico:</strong> o Gestor designa os perfis e o Professor
+                      autoriza quando cada atividade é aberta aos estudantes.
                     </li>
                   </ul>
                 </aside>
               </div>
             </section>
 
-            {/* Acesso rápido aos espaços */}
+            {/* Acesso rápido aos espaços permitidos */}
             <section aria-labelledby="titulo-espacos" className="space-y-5">
               <div>
                 <h2
                   id="titulo-espacos"
                   className="text-xl sm:text-2xl font-extrabold text-[var(--es-blue-dark)]"
                 >
-                  Acesso rápido aos espaços
+                  Espaços disponíveis no seu perfil
                 </h2>
                 <p className="mt-1 text-sm text-[var(--es-muted)]">
-                  Escolha o ambiente de acordo com seu objetivo ou alterne seu perfil na tela
-                  inicial.
+                  Os módulos exibidos respeitam a autorização atribuída pelo Gestor Escolar e pelos
+                  professores.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {allowedViews.includes('biblioteca') && (
+                  <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5">
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-[var(--es-blue)]">Apoio Docente</p>
+                      <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
+                        Biblioteca de Conteúdos
+                      </h3>
+                      <p className="text-sm text-[var(--es-muted)]">
+                        Atividades por disciplina com contexto de uso, gramática da Libras e
+                        videoaulas do YouTube integradas.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('biblioteca')}
+                      className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
+                    >
+                      Acessar Biblioteca
+                    </button>
+                  </article>
+                )}
+
+                {allowedViews.includes('professor') && (
+                  <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5">
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-[var(--es-green)]">Docentes</p>
+                      <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
+                        Área do Professor
+                      </h3>
+                      <p className="text-sm text-[var(--es-muted)]">
+                        Crie planos de aula, controle quais atividades estão liberadas para os
+                        alunos e projete roteiros em tela cheia.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('professor')}
+                      className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
+                    >
+                      Ir para Área do Professor
+                    </button>
+                  </article>
+                )}
+
+                {allowedViews.includes('estudante') && (
+                  <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5">
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-[var(--es-amber-text)]">Discentes</p>
+                      <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
+                        Atividades e Quizzes
+                      </h3>
+                      <p className="text-sm text-[var(--es-muted)]">
+                        Acesse apenas as atividades, quizzes e práticas visuais de sinais já
+                        liberados pelo seu professor.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('estudante')}
+                      className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
+                    >
+                      Abrir Atividades
+                    </button>
+                  </article>
+                )}
+
+                {allowedViews.includes('escola') && (
+                  <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5">
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-[var(--es-blue)]">
+                        Gestor Escolar
+                      </p>
+                      <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
+                        Escola & Designação de Perfis
+                      </h3>
+                      <p className="text-sm text-[var(--es-muted)]">
+                        Designe quem é Professor ou Estudante, aprove contas pendentes e gerencie
+                        turmas.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('escola')}
+                      className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
+                    >
+                      Gerenciar Acessos e Turmas
+                    </button>
+                  </article>
+                )}
+
+                {allowedViews.includes('previa') && (
+                  <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-blue)] bg-[var(--es-surface)] p-5">
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-[var(--es-amber-text)]">
+                        Amostra Pública
+                      </p>
+                      <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
+                        Prévia de Aula, Quiz e Fontes
+                      </h3>
+                      <p className="text-sm text-[var(--es-muted)]">
+                        Veja um roteiro modelo com sinal animado, teste questões demonstrativas e
+                        consulte a base de dados do projeto.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('previa')}
+                      className="rounded-lg bg-[var(--es-btn-blue)] px-3.5 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer self-start"
+                    >
+                      Explorar Prévia
+                    </button>
+                  </article>
+                )}
+
                 <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5">
                   <div className="space-y-2">
-                    <p className="text-xs font-semibold text-[var(--es-blue)]">Aberto · YouTube</p>
+                    <p className="text-xs font-semibold text-[var(--es-green)]">Institucional</p>
                     <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
-                      Biblioteca de Conteúdos
+                      Sobre e Base de Dados
                     </h3>
                     <p className="text-sm text-[var(--es-muted)]">
-                      Atividades por disciplina com contexto de uso, gramática da Libras e videoaulas
-                      do YouTube integradas.
+                      Conheça os fundamentos da Lei nº 10.436/2002, princípios da Libras e todas as
+                      fontes bibliográficas e audiovisuais.
                     </p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => navigateTo('biblioteca')}
+                    onClick={() => navigateTo('sobre')}
                     className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
                   >
-                    Acessar Biblioteca
+                    Ler Proposta e Fontes
                   </button>
                 </article>
-
-                <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5">
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold text-[var(--es-green)]">Docentes</p>
-                    <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
-                      Área do Professor
-                    </h3>
-                    <p className="text-sm text-[var(--es-muted)]">
-                      Crie planos de aula, vincule vídeos do YouTube e projete roteiros e vídeos em
-                      tela cheia na sala.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('professor')}
-                    className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
-                  >
-                    Ir para Área do Professor
-                  </button>
-                </article>
-
-                <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5">
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold text-[var(--es-amber-text)]">Discentes</p>
-                    <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
-                      Atividades e Quizzes
-                    </h3>
-                    <p className="text-sm text-[var(--es-muted)]">
-                      Atividades interativas por etapa escolar com vídeo de apoio e feedback
-                      formativo acolhedor.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('estudante')}
-                    className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
-                  >
-                    Abrir Atividades
-                  </button>
-                </article>
-
-                <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5">
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold text-[var(--es-blue)]">Gestão</p>
-                    <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
-                      Espaço da Escola
-                    </h3>
-                    <p className="text-sm text-[var(--es-muted)]">
-                      Organize turmas, professores e indicadores agregados respeitando a privacidade
-                      dos estudantes.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('escola')}
-                    className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
-                  >
-                    Acessar Espaço da Escola
-                  </button>
-                </article>
-              </div>
-            </section>
-
-            {/* Fluxo em sala */}
-            <section
-              aria-labelledby="titulo-fluxo"
-              className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 space-y-5"
-            >
-              <div className="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <h2
-                    id="titulo-fluxo"
-                    className="text-xl font-extrabold text-[var(--es-blue-dark)]"
-                  >
-                    Como o EntreSinais apoia quem está começando?
-                  </h2>
-                  <p className="mt-1 text-sm text-[var(--es-muted)]">
-                    Um fluxo prático pensado para professores sem formação prévia em Libras.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigateTo('sobre')}
-                  className="rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer"
-                >
-                  Conhecer o projeto
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-3 pt-2 border-t border-[var(--es-border)]">
-                <div className="space-y-1.5">
-                  <p className="text-sm font-bold text-[var(--es-blue-dark)]">
-                    01. Assista antes e leve para a sala
-                  </p>
-                  <p className="text-sm text-[var(--es-muted)] leading-relaxed">
-                    Cada atividade da Biblioteca traz videoaulas selecionadas no YouTube (TV INES,
-                    MathLibras, IFSC) com dicas objetivas para o professor observar os sinais.
-                  </p>
-                </div>
-                <div className="space-y-1.5">
-                  <p className="text-sm font-bold text-[var(--es-blue-dark)]">
-                    02. Adapte e vincule novos vídeos
-                  </p>
-                  <p className="text-sm text-[var(--es-muted)] leading-relaxed">
-                    Na Área do Professor, você vincula o material ao seu plano de aula e pode colar
-                    qualquer link do YouTube com variações regionais da sua região.
-                  </p>
-                </div>
-                <div className="space-y-1.5">
-                  <p className="text-sm font-bold text-[var(--es-blue-dark)]">
-                    03. Projete roteiro e vídeo juntos
-                  </p>
-                  <p className="text-sm text-[var(--es-muted)] leading-relaxed">
-                    Com um clique, o Modo Projeção exibe as etapas da aula e permite alternar para o
-                    player do YouTube em tela grande na lousa digital.
-                  </p>
-                </div>
               </div>
             </section>
           </div>
         )}
 
-        {activeView === 'biblioteca' && (
+        {activeView === 'previa' && allowedViews.includes('previa') && (
+          <VisitorPreviewView onRequestLogin={() => setShowWelcomeScreen(true)} />
+        )}
+
+        {activeView === 'biblioteca' && allowedViews.includes('biblioteca') && (
           <BibliotecaView
             items={BIBLIOTECA_INICIAL}
-            customVideosMap={state.customLibraryVideos}
+            customVideosMap={customLibraryVideos}
             onAddCustomVideo={handleAddCustomVideo}
             onRemoveCustomVideo={handleRemoveCustomVideo}
             onProject={setProjectionPayload}
             onUseInPlan={(item) => {
+              if (effectiveRole !== 'professor' && effectiveRole !== 'gestor') {
+                showToast('Apenas professores podem criar planos de aula.');
+                return;
+              }
               setDraftFromLibrary(item);
               navigateTo('professor');
               showToast('Conteúdo carregado no editor de plano!');
@@ -770,39 +1210,56 @@ export default function App() {
           />
         )}
 
-        {activeView === 'professor' && (
-          <ProfessorView
-            planos={state.planos}
-            libraryItems={BIBLIOTECA_INICIAL}
-            customVideosMap={state.customLibraryVideos}
-            profConta={state.profConta}
-            draftFromLibrary={draftFromLibrary}
-            onClearDraft={() => setDraftFromLibrary(null)}
-            onSavePlan={handleSavePlan}
-            onDeletePlan={handleDeletePlan}
-            onSaveProfile={handleSaveProfile}
-            onProject={setProjectionPayload}
-            onNotify={showToast}
-          />
-        )}
+        {activeView === 'professor' &&
+          (effectiveRole === 'professor' || effectiveRole === 'gestor') && (
+            <ProfessorView
+              planos={planos}
+              libraryItems={BIBLIOTECA_INICIAL}
+              customVideosMap={customLibraryVideos}
+              profConta={profConta}
+              activityConfig={activityConfig}
+              draftFromLibrary={draftFromLibrary}
+              onClearDraft={() => setDraftFromLibrary(null)}
+              onSavePlan={handleSavePlan}
+              onTogglePlanAuthorization={handleTogglePlanAuthorization}
+              onDeletePlan={handleDeletePlan}
+              onUpdateActivityConfig={handleUpdateActivityConfig}
+              onSeedExamples={handleSeedExamples}
+              onSaveProfile={(profile) => {
+                setProfConta(profile);
+                showToast('Assinatura docente atualizada.');
+              }}
+              onProject={setProjectionPayload}
+              onNotify={showToast}
+            />
+          )}
 
-        {activeView === 'estudante' && (
+        {activeView === 'estudante' && allowedViews.includes('estudante') && (
           <EstudanteView
-            planos={state.planos}
+            planos={planos}
             libraryItems={BIBLIOTECA_INICIAL}
-            customVideosMap={state.customLibraryVideos}
+            customVideosMap={customLibraryVideos}
             quizzes={QUIZZES}
             signItems={SIGN_PRACTICE_ITEMS}
-            quizIndex={state.quizIndex}
-            onChangeQuizIndex={(idx) => setState((prev) => ({ ...prev, quizIndex: idx }))}
+            activityConfig={activityConfig}
+            isTeacherPreview={effectiveRole === 'professor' || effectiveRole === 'gestor'}
+            quizIndex={quizIndex}
+            onChangeQuizIndex={setQuizIndex}
             onProject={setProjectionPayload}
           />
         )}
 
-        {activeView === 'escola' && (
+        {activeView === 'escola' && effectiveRole === 'gestor' && account && (
           <EscolaView
-            escola={state.escola}
-            planosCount={state.planos.length}
+            escola={escola}
+            planosCount={planos.length}
+            currentUid={account.uid}
+            userAccounts={userAccounts}
+            roleAssignments={roleAssignments}
+            onCreateRoleAssignment={handleCreateRoleAssignment}
+            onToggleRoleAssignment={handleToggleRoleAssignment}
+            onDeleteRoleAssignment={handleDeleteRoleAssignment}
+            onUpdateUserRole={handleUpdateUserRole}
             onUpdateInfo={handleUpdateSchoolInfo}
             onAddClass={handleAddClass}
             onDeleteClass={handleDeleteClass}
@@ -836,8 +1293,7 @@ export default function App() {
                 <p className="text-sm text-[var(--es-muted)] leading-relaxed">
                   O <strong className="text-[var(--es-text)]">português sinalizado</strong> consiste
                   em usar sinais seguindo a ordem linear da língua portuguesa — prática que
-                  descaracteriza a Libras e dificulta a compreensão real pela comunidade surda. No
-                  EntreSinais, cada atividade explicita:
+                  descaracteriza a Libras e dificulta a compreensão real pela comunidade surda.
                 </p>
                 <ul className="list-disc pl-5 space-y-1.5 text-sm text-[var(--es-muted)]">
                   <li>
@@ -856,56 +1312,36 @@ export default function App() {
                     <strong className="text-[var(--es-text)]">
                       Classificadores e simultaneidade:
                     </strong>{' '}
-                    representação visual de formas, deslocamentos e relações matemáticas ou
-                    científicas.
+                    representação visual de formas, deslocamentos e relações científicas.
                   </li>
                 </ul>
               </article>
 
               <article className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 space-y-4">
                 <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">
-                  Acessibilidade Digital e Apoio Audiovisual
+                  Governança de Acessos e Segurança Pedagógica
                 </h2>
                 <ul className="list-disc pl-5 space-y-1.5 text-sm text-[var(--es-muted)]">
-                  <li>Navegação integral por teclado e atalho de salto para o conteúdo principal.</li>
-                  <li>Alto Contraste, controle de escala de fonte e redução de animações.</li>
                   <li>
-                    Videoaulas educacionais do YouTube integradas com legendas ativadas para apoiar
-                    docentes iniciantes.
+                    Acesso separado para o <strong>Gestor Escolar</strong>, responsável por designar
+                    quem é Professor e quem é Estudante.
                   </li>
                   <li>
-                    Modo de projeção em sala de aula para ampliar a leitura visual e exibir os vídeos
-                    coletivamente.
+                    Estudantes só visualizam atividades, quizzes e sinais expressamente liberados pelo
+                    professor na aula.
                   </li>
                   <li>
-                    Proteção de dados de menores: métricas exclusivamente agregadas na gestão
-                    escolar.
+                    Alto Contraste, controle de tamanho de letra, redução de animações e modo escuro.
+                  </li>
+                  <li>
+                    Proteção de dados de menores: sem coleta de notas individuais nem rankings
+                    públicos.
                   </li>
                 </ul>
-                <div className="rounded-lg border border-[var(--es-border)] bg-[var(--es-green-soft)] p-3.5 text-xs leading-relaxed text-[var(--es-text)]">
-                  <strong className="text-[var(--es-green)]">Extensão Universitária:</strong> Este
-                  espaço pode ser expandido continuamente por professores e escolas vinculando novos
-                  vídeos do YouTube produzidos por sinalizantes surdos nativos e intérpretes locais.
-                </div>
               </article>
             </div>
 
-            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 space-y-3">
-              <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">
-                Reiniciar dados de demonstração
-              </h2>
-              <p className="text-sm text-[var(--es-muted)]">
-                Deseja restaurar os planos de aula, turmas, vínculos de vídeo adicionados e quizzes
-                para o estado inicial do protótipo?
-              </p>
-              <button
-                type="button"
-                onClick={handleResetDemo}
-                className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-4 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer"
-              >
-                Restaurar dados iniciais do protótipo
-              </button>
-            </div>
+            <SourcesCatalogSection />
           </section>
         )}
       </main>
@@ -921,28 +1357,28 @@ export default function App() {
             </p>
           </div>
           <div className="space-y-1.5">
-            <h2 className="text-base font-extrabold text-[#F0B85C]">Módulos</h2>
+            <h2 className="text-base font-extrabold text-[#F0B85C]">Acesso</h2>
             <div className="flex flex-col items-start gap-1">
               <button
                 type="button"
-                onClick={() => navigateTo('biblioteca')}
+                onClick={() => navigateTo('inicio')}
                 className="text-xs font-semibold hover:underline cursor-pointer"
               >
-                Biblioteca de Conteúdos e Vídeos
+                Página inicial
               </button>
               <button
                 type="button"
-                onClick={() => navigateTo('professor')}
+                onClick={() => navigateTo('sobre')}
                 className="text-xs font-semibold hover:underline cursor-pointer"
               >
-                Área do Professor
+                Sobre o projeto
               </button>
               <button
                 type="button"
-                onClick={() => navigateTo('estudante')}
+                onClick={() => setShowWelcomeScreen(true)}
                 className="text-xs font-semibold hover:underline cursor-pointer"
               >
-                Atividades e Quizzes
+                Portal de entrada
               </button>
             </div>
           </div>

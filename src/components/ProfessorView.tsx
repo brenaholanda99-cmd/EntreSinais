@@ -2,14 +2,19 @@ import { useEffect, useState } from 'react';
 import {
   Download,
   ExternalLink,
+  Lock,
   MonitorPlay,
   Pencil,
   Plus,
   Printer,
+  ShieldCheck,
+  Sparkles,
   Trash2,
+  Unlock,
   Video,
 } from 'lucide-react';
 import type {
+  ActivityAccessConfig,
   LessonPlan,
   LibraryItem,
   ProjectionPayload,
@@ -25,10 +30,14 @@ interface ProfessorViewProps {
   libraryItems: LibraryItem[];
   customVideosMap: Record<string, YouTubeVideoRef[]>;
   profConta: TeacherProfile;
+  activityConfig: ActivityAccessConfig;
   draftFromLibrary: LibraryItem | null;
   onClearDraft: () => void;
-  onSavePlan: (plan: LessonPlan, isEdit: boolean) => void;
-  onDeletePlan: (id: string) => void;
+  onSavePlan: (plan: LessonPlan, isEdit: boolean) => Promise<void> | void;
+  onTogglePlanAuthorization: (planId: string, liberada: boolean) => Promise<void> | void;
+  onDeletePlan: (id: string) => Promise<void> | void;
+  onUpdateActivityConfig: (config: ActivityAccessConfig) => Promise<void> | void;
+  onSeedExamples: () => Promise<void>;
   onSaveProfile: (profile: TeacherProfile) => void;
   onProject: (payload: ProjectionPayload) => void;
   onNotify: (msg: string) => void;
@@ -41,10 +50,14 @@ export function ProfessorView({
   libraryItems,
   customVideosMap,
   profConta,
+  activityConfig,
   draftFromLibrary,
   onClearDraft,
   onSavePlan,
+  onTogglePlanAuthorization,
   onDeletePlan,
+  onUpdateActivityConfig,
+  onSeedExamples,
   onSaveProfile,
   onProject,
   onNotify,
@@ -61,6 +74,7 @@ export function ProfessorView({
   const [recursoId, setRecursoId] = useState('');
   const [videoUrlCustom, setVideoUrlCustom] = useState('');
   const [videoTituloCustom, setVideoTituloCustom] = useState('');
+  const [liberadaParaAlunos, setLiberadaParaAlunos] = useState(false);
   const [expandedPlanVideos, setExpandedPlanVideos] = useState<Record<string, boolean>>({});
 
   const [profNome, setProfNome] = useState(profConta.nome);
@@ -92,6 +106,7 @@ export function ProfessorView({
       setRecursoId(draftFromLibrary.id);
       setVideoUrlCustom('');
       setVideoTituloCustom('');
+      setLiberadaParaAlunos(false);
       setActiveTab('editor');
       onClearDraft();
     }
@@ -132,6 +147,7 @@ export function ProfessorView({
     setRecursoId('');
     setVideoUrlCustom('');
     setVideoTituloCustom('');
+    setLiberadaParaAlunos(false);
     setActiveTab('editor');
   };
 
@@ -147,10 +163,11 @@ export function ProfessorView({
     setRecursoId(plan.recursoId || '');
     setVideoUrlCustom(plan.videoUrlCustom || '');
     setVideoTituloCustom(plan.videoTituloCustom || '');
+    setLiberadaParaAlunos(Boolean(plan.liberadaParaAlunos));
     setActiveTab('editor');
   };
 
-  const handleSubmitPlan = (e: React.FormEvent) => {
+  const handleSubmitPlan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (videoUrlCustom.trim() && !extractYouTubeId(videoUrlCustom)) {
       onNotify('O link do YouTube informado parece inválido. Verifique a URL.');
@@ -170,9 +187,11 @@ export function ProfessorView({
       videoUrlCustom: videoUrlCustom.trim() || undefined,
       videoTituloCustom: videoTituloCustom.trim() || undefined,
       criadoEm: new Date().toLocaleDateString('pt-BR'),
+      liberadaParaAlunos,
+      autorizadoPor: liberadaParaAlunos ? profConta.nome : '',
     };
 
-    onSavePlan(plan, Boolean(editingId));
+    await onSavePlan(plan, Boolean(editingId));
     setActiveTab('planos');
   };
 
@@ -253,10 +272,121 @@ export function ProfessorView({
         </p>
       </div>
 
-      <div className="no-print rounded-xl border border-[var(--es-border)] bg-[var(--es-amber-soft)] p-4 text-sm text-[var(--es-text)]">
-        <strong>Armazenamento local:</strong> Seus planos de aula e links do YouTube ficam salvos no
-        navegador (<code className="font-mono text-xs">localStorage</code>), sem envio a servidor
-        externo.
+      {/* Controle Docente de Liberação para Alunos */}
+      <div className="no-print rounded-xl border border-[var(--es-blue)] bg-[var(--es-surface)] p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-extrabold text-[var(--es-blue-dark)] inline-flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4 text-[var(--es-green)]" aria-hidden="true" />
+              <span>Autorização Prévia de Acesso aos Estudantes</span>
+            </h2>
+            <p className="text-xs text-[var(--es-muted)] mt-0.5">
+              Defina quais módulos os estudantes podem abrir agora. Planos bloqueados ficam ocultos
+              no perfil discente até você liberar.
+            </p>
+          </div>
+          <span className="text-[11px] font-semibold text-[var(--es-muted)]">
+            Atualizado por: {activityConfig.atualizadoPor}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <button
+            type="button"
+            aria-pressed={activityConfig.quizLiberado}
+            onClick={() =>
+              onUpdateActivityConfig({
+                ...activityConfig,
+                quizLiberado: !activityConfig.quizLiberado,
+                atualizadoPor: profConta.nome,
+              })
+            }
+            className={`flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-left text-xs font-bold transition-colors cursor-pointer ${
+              activityConfig.quizLiberado
+                ? 'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-green)]'
+                : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)]'
+            }`}
+          >
+            <span>Quiz das Aulas Liberadas</span>
+            <span className="inline-flex items-center gap-1 shrink-0">
+              {activityConfig.quizLiberado ? (
+                <>
+                  <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Liberado</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Bloqueado</span>
+                </>
+              )}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={activityConfig.praticaSinaisLiberada}
+            onClick={() =>
+              onUpdateActivityConfig({
+                ...activityConfig,
+                praticaSinaisLiberada: !activityConfig.praticaSinaisLiberada,
+                atualizadoPor: profConta.nome,
+              })
+            }
+            className={`flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-left text-xs font-bold transition-colors cursor-pointer ${
+              activityConfig.praticaSinaisLiberada
+                ? 'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-green)]'
+                : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)]'
+            }`}
+          >
+            <span>Prática Visual de Sinais</span>
+            <span className="inline-flex items-center gap-1 shrink-0">
+              {activityConfig.praticaSinaisLiberada ? (
+                <>
+                  <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Liberada</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Bloqueada</span>
+                </>
+              )}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={activityConfig.bibliotecaLiberadaParaAlunos}
+            onClick={() =>
+              onUpdateActivityConfig({
+                ...activityConfig,
+                bibliotecaLiberadaParaAlunos: !activityConfig.bibliotecaLiberadaParaAlunos,
+                atualizadoPor: profConta.nome,
+              })
+            }
+            className={`flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-left text-xs font-bold transition-colors cursor-pointer ${
+              activityConfig.bibliotecaLiberadaParaAlunos
+                ? 'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-green)]'
+                : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)]'
+            }`}
+          >
+            <span>Biblioteca para Estudantes</span>
+            <span className="inline-flex items-center gap-1 shrink-0">
+              {activityConfig.bibliotecaLiberadaParaAlunos ? (
+                <>
+                  <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Liberada</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Restrita</span>
+                </>
+              )}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* Sub-abas */}
@@ -324,11 +454,20 @@ export function ProfessorView({
           </div>
 
           {planos.length === 0 ? (
-            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-8 text-center">
+            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-8 text-center space-y-3">
               <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">Nenhum plano salvo</h2>
-              <p className="mt-1 text-sm text-[var(--es-muted)]">
-                Clique em &ldquo;Novo Plano de Aula&rdquo; para criar seu primeiro roteiro.
+              <p className="text-sm text-[var(--es-muted)]">
+                Crie seu primeiro plano de aula ou carregue 2 modelos iniciais (um liberado e um
+                bloqueado para demonstração).
               </p>
+              <button
+                type="button"
+                onClick={onSeedExamples}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-blue-soft)] px-4 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:brightness-95 cursor-pointer"
+              >
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                <span>Carregar planos de exemplo</span>
+              </button>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -343,10 +482,31 @@ export function ProfessorView({
                     className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5"
                   >
                     <div className="space-y-3">
-                      <p className="text-xs font-semibold text-[var(--es-muted)]">
-                        {plan.disciplina} <span aria-hidden="true">·</span> {plan.etapa}{' '}
-                        <span aria-hidden="true">·</span> {plan.serie}
-                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-[var(--es-muted)]">
+                          {plan.disciplina} <span aria-hidden="true">·</span> {plan.etapa}{' '}
+                          <span aria-hidden="true">·</span> {plan.serie}
+                        </p>
+                        <span
+                          className={`inline-flex items-center gap-1 text-xs font-bold ${
+                            plan.liberadaParaAlunos
+                              ? 'text-[var(--es-green)]'
+                              : 'text-[var(--es-amber-text)]'
+                          }`}
+                        >
+                          {plan.liberadaParaAlunos ? (
+                            <>
+                              <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Liberada aos alunos</span>
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Bloqueada aos alunos</span>
+                            </>
+                          )}
+                        </span>
+                      </div>
 
                       <h3 className="text-xl font-bold text-[var(--es-blue-dark)] leading-snug">
                         {plan.titulo}
@@ -433,6 +593,29 @@ export function ProfessorView({
                     </div>
 
                     <div className="no-print flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--es-border)]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onTogglePlanAuthorization(plan.id, !plan.liberadaParaAlunos)
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                          plan.liberadaParaAlunos
+                            ? 'border border-[var(--es-amber)] bg-[var(--es-amber-soft)] text-[var(--es-amber-text)] hover:brightness-95'
+                            : 'bg-[var(--es-btn-green)] text-white hover:brightness-95'
+                        }`}
+                      >
+                        {plan.liberadaParaAlunos ? (
+                          <>
+                            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Bloquear acesso</span>
+                          </>
+                        ) : (
+                          <>
+                            <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Liberar para alunos</span>
+                          </>
+                        )}
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleProjectPlan(plan)}
@@ -670,12 +853,29 @@ export function ProfessorView({
             )}
           </div>
 
+          <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] p-4 flex items-start gap-3">
+            <input
+              id="plano-liberado"
+              type="checkbox"
+              checked={liberadaParaAlunos}
+              onChange={(e) => setLiberadaParaAlunos(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-[var(--es-border)] cursor-pointer"
+            />
+            <label htmlFor="plano-liberado" className="text-xs leading-relaxed text-[var(--es-text)] cursor-pointer">
+              <strong className="block text-[var(--es-blue-dark)]">
+                Autorizar exibição imediata para os estudantes
+              </strong>
+              Se permanecer desmarcado, esta atividade fica salva apenas para você (e na lousa em
+              Modo Projeção), evitando que o aluno veja o conteúdo antes da aula.
+            </label>
+          </div>
+
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <button
               type="submit"
               className="rounded-lg bg-[var(--es-btn-blue)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer"
             >
-              Salvar Plano (Local)
+              Salvar Plano
             </button>
             <button
               type="button"
