@@ -1,0 +1,505 @@
+import { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  ExternalLink,
+  HelpCircle,
+  MonitorPlay,
+  RotateCcw,
+  Video,
+  XCircle,
+} from 'lucide-react';
+import type {
+  LessonPlan,
+  LibraryItem,
+  ProjectionPayload,
+  QuizQuestion,
+  SignPracticeItem,
+  YouTubeVideoRef,
+} from '../types/entresinais';
+import { buildYouTubeWatchUrl, extractYouTubeId } from '../utils/youtube';
+import { SignIdentificationActivity } from './SignIdentificationActivity';
+import { YouTubeVideoCard } from './YouTubeVideoCard';
+
+interface EstudanteViewProps {
+  planos: LessonPlan[];
+  libraryItems: LibraryItem[];
+  customVideosMap: Record<string, YouTubeVideoRef[]>;
+  quizzes: QuizQuestion[];
+  signItems: SignPracticeItem[];
+  quizIndex: number;
+  onChangeQuizIndex: (index: number) => void;
+  onProject: (payload: ProjectionPayload) => void;
+}
+
+type QuizScope = 'atribuidas' | 'todas';
+
+export function EstudanteView({
+  planos,
+  libraryItems,
+  customVideosMap,
+  quizzes,
+  signItems,
+  quizIndex,
+  onChangeQuizIndex,
+  onProject,
+}: EstudanteViewProps) {
+  const [etapaFiltro, setEtapaFiltro] = useState('');
+  const [quizScope, setQuizScope] = useState<QuizScope>('atribuidas');
+  const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
+  const [showQuizHint, setShowQuizHint] = useState(false);
+  const [showQuizVideo, setShowQuizVideo] = useState(false);
+  const [quizSessionResults, setQuizSessionResults] = useState<Record<string, boolean>>({});
+  const [openActivityVideoId, setOpenActivityVideoId] = useState<string | null>(null);
+
+  const atribuicoes = useMemo(
+    () => planos.filter((p) => !etapaFiltro || p.etapa === etapaFiltro),
+    [planos, etapaFiltro]
+  );
+
+  const filteredQuizzes = useMemo(() => {
+    const byStage = quizzes.filter((q) => !etapaFiltro || q.etapa === etapaFiltro);
+    if (quizScope === 'todas') {
+      return byStage;
+    }
+
+    const assignedResourceIds = new Set(atribuicoes.map((p) => p.recursoId).filter(Boolean));
+    const assignedDisciplines = new Set(
+      atribuicoes.map((p) => p.disciplina.trim().toLowerCase())
+    );
+
+    const matched = byStage.filter(
+      (q) =>
+        assignedResourceIds.has(q.recursoId) ||
+        assignedDisciplines.has(q.disciplina.trim().toLowerCase())
+    );
+
+    return matched.length > 0 ? matched : byStage;
+  }, [quizzes, etapaFiltro, quizScope, atribuicoes]);
+
+  const safeIndex = filteredQuizzes.length > 0 ? quizIndex % filteredQuizzes.length : 0;
+  const currentQuiz = filteredQuizzes[safeIndex];
+
+  const quizAnsweredCount = Object.keys(quizSessionResults).length;
+  const quizCorrectCount = Object.values(quizSessionResults).filter(Boolean).length;
+
+  const getActivityVideos = (plan: LessonPlan): YouTubeVideoRef[] => {
+    const list: YouTubeVideoRef[] = [];
+    const lib = libraryItems.find((i) => i.id === plan.recursoId);
+    if (lib) {
+      list.push(...lib.videos, ...(customVideosMap[lib.id] || []));
+    }
+    if (plan.videoUrlCustom) {
+      const id = extractYouTubeId(plan.videoUrlCustom);
+      if (id) {
+        list.unshift({
+          id,
+          titulo: plan.videoTituloCustom || `Vídeo da atividade — ${plan.titulo}`,
+          canal: 'Indicado pelo professor',
+          url: buildYouTubeWatchUrl(id),
+          dicaAplicacao: 'Assista com atenção aos movimentos das mãos e expressões faciais.',
+          isCustom: true,
+        });
+      }
+    }
+    return list;
+  };
+
+  const handleOpenActivityGuide = (plan: LessonPlan) => {
+    const etapas = plan.roteiro
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    onProject({
+      titulo: plan.titulo,
+      meta: `${plan.disciplina} · ${plan.etapa} (${plan.serie})`,
+      slides: [`Tema da atividade:\n${plan.tema}\n\nObjetivos:\n${plan.objetivos}`, ...etapas],
+      videos: getActivityVideos(plan),
+    });
+  };
+
+  const handleSelectQuizOption = (idx: number) => {
+    if (!currentQuiz || selectedAnswer !== null) return;
+    setSelectedAnswer(idx);
+    setQuizSessionResults((prev) => ({
+      ...prev,
+      [currentQuiz.id]: idx === currentQuiz.correta,
+    }));
+  };
+
+  const handleNextQuestion = () => {
+    setSelectedAnswer(null);
+    setShowQuizHint(false);
+    setShowQuizVideo(false);
+    if (filteredQuizzes.length > 0) {
+      onChangeQuizIndex((safeIndex + 1) % filteredQuizzes.length);
+    }
+  };
+
+  const handleResetQuiz = () => {
+    setSelectedAnswer(null);
+    setShowQuizHint(false);
+    setShowQuizVideo(false);
+    setQuizSessionResults({});
+    onChangeQuizIndex(0);
+  };
+
+  return (
+    <section aria-labelledby="titulo-estudante" className="space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1
+            id="titulo-estudante"
+            className="text-2xl sm:text-3xl font-extrabold text-[var(--es-blue-dark)] tracking-tight"
+          >
+            Espaço do Estudante — Atividades e Quizzes
+          </h1>
+          <p className="mt-1.5 text-sm sm:text-base text-[var(--es-muted)] max-w-2xl">
+            Pratique com o quiz baseado nos vídeos das aulas atribuídas pelo professor e fixe sinais
+            básicos do cotidiano escolar na atividade visual com imagens.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-1.5 min-w-[220px]">
+          <label htmlFor="est-etapa" className="text-xs font-bold text-[var(--es-text)]">
+            Filtrar por sua etapa
+          </label>
+          <select
+            id="est-etapa"
+            value={etapaFiltro}
+            onChange={(e) => {
+              setEtapaFiltro(e.target.value);
+              setSelectedAnswer(null);
+              setShowQuizHint(false);
+              setShowQuizVideo(false);
+            }}
+            className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-sm text-[var(--es-text)]"
+          >
+            <option value="">Todas as etapas</option>
+            <option value="Fundamental I">Fundamental I</option>
+            <option value="Fundamental II">Fundamental II</option>
+            <option value="Ensino Médio">Ensino Médio</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-green-soft)] p-4 text-sm text-[var(--es-text)]">
+        <strong className="text-[var(--es-green)]">Privacidade e acolhimento:</strong> Seus
+        acertos e reflexões são exibidos apenas para você como apoio à aprendizagem. Não há rankings
+        públicos nem coleta de dados pessoais.
+      </div>
+
+      {/* Bloco 1: Atividades Atribuídas + Quiz Baseado nos Vídeos */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[0.9fr_1.15fr] items-start">
+        {/* Atividades atribuídas */}
+        <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-4">
+          <div>
+            <p className="text-xs font-semibold text-[var(--es-blue)]">Trilha da Turma</p>
+            <h2 className="mt-0.5 text-lg font-extrabold text-[var(--es-blue-dark)]">
+              Atividades atribuídas pelo professor
+            </h2>
+          </div>
+
+          {atribuicoes.length === 0 ? (
+            <p className="text-sm text-[var(--es-muted)]">
+              Nenhuma atividade atribuída para esta etapa no momento. Experimente o Quiz ao lado ou
+              altere o filtro acima.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {atribuicoes.map((ativ) => {
+                const videos = getActivityVideos(ativ);
+                const isExpanded = openActivityVideoId === ativ.id;
+
+                return (
+                  <div
+                    key={ativ.id}
+                    className="rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] p-4 space-y-2.5"
+                  >
+                    <p className="text-xs font-semibold text-[var(--es-muted)]">
+                      {ativ.disciplina} <span aria-hidden="true">·</span> {ativ.etapa}{' '}
+                      <span aria-hidden="true">·</span> {ativ.serie}
+                    </p>
+                    <h3 className="text-base font-bold text-[var(--es-blue-dark)]">{ativ.titulo}</h3>
+                    <p className="text-sm text-[var(--es-muted)]">{ativ.tema}</p>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenActivityGuide(ativ)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--es-btn-blue)] px-3 py-1.5 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <MonitorPlay className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Abrir guia visual</span>
+                      </button>
+
+                      {videos.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setOpenActivityVideoId(isExpanded ? null : ativ.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{isExpanded ? 'Fechar vídeo' : 'Assistir vídeo de apoio'}</span>
+                          </button>
+
+                          <a
+                            href={videos[0].url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-bold text-[var(--es-blue-dark)] underline underline-offset-2 ml-1"
+                          >
+                            <span>YouTube</span>
+                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          </a>
+                        </>
+                      )}
+                    </div>
+
+                    {isExpanded && videos.length > 0 && (
+                      <div className="pt-2">
+                        <YouTubeVideoCard video={videos[0]} compact defaultExpanded />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Quiz Interativo Melhorado Baseado nos Vídeos */}
+        <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold text-[var(--es-green)]">
+                Avaliação Formativa · Baseada nos Vídeos
+              </p>
+              <h2 className="mt-0.5 text-lg font-extrabold text-[var(--es-blue-dark)]">
+                Quiz Interativo — Libras em Contexto
+              </h2>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Escopo das questões do quiz"
+              className="flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] p-1"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setQuizScope('atribuidas');
+                  setSelectedAnswer(null);
+                  setShowQuizHint(false);
+                  setShowQuizVideo(false);
+                }}
+                className={`rounded-md px-2.5 py-1 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  quizScope === 'atribuidas'
+                    ? 'bg-[var(--es-btn-blue)] text-white'
+                    : 'text-[var(--es-text)] hover:bg-[var(--es-surface)]'
+                }`}
+              >
+                Das aulas atribuídas
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuizScope('todas');
+                  setSelectedAnswer(null);
+                  setShowQuizHint(false);
+                  setShowQuizVideo(false);
+                }}
+                className={`rounded-md px-2.5 py-1 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  quizScope === 'todas'
+                    ? 'bg-[var(--es-btn-blue)] text-white'
+                    : 'text-[var(--es-text)] hover:bg-[var(--es-surface)]'
+                }`}
+              >
+                Todas ({quizzes.length})
+              </button>
+            </div>
+          </div>
+
+          {currentQuiz && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold tabular-nums">
+              <span className="text-[var(--es-blue)]">
+                Questão {safeIndex + 1} de {filteredQuizzes.length} · {currentQuiz.disciplina} (
+                {currentQuiz.etapa})
+              </span>
+              <span className="text-[var(--es-green)]">
+                Acertos na sessão: {quizCorrectCount} / {quizAnsweredCount}
+              </span>
+            </div>
+          )}
+
+          {!currentQuiz ? (
+            <p className="text-sm text-[var(--es-muted)]">
+              Sem questões cadastradas para este filtro.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {/* Contexto da Atividade e Vídeo Referência */}
+              <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-blue-soft)] p-3.5 space-y-2">
+                <p className="text-xs font-bold text-[var(--es-blue-dark)]">
+                  Atividade de referência: {currentQuiz.atividadeTitulo}
+                </p>
+                <p className="text-xs text-[var(--es-text)] leading-relaxed">
+                  {currentQuiz.contextoVideo}
+                </p>
+                {currentQuiz.videoApoio && (
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowQuizVideo((v) => !v)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+                    >
+                      <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {showQuizVideo
+                          ? 'Ocultar vídeo de referência'
+                          : 'Assistir vídeo de referência antes de responder'}
+                      </span>
+                    </button>
+                    <a
+                      href={currentQuiz.videoApoio.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[var(--es-blue-dark)] underline underline-offset-2"
+                    >
+                      <span>Abrir no YouTube</span>
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              {showQuizVideo && currentQuiz.videoApoio && (
+                <YouTubeVideoCard video={currentQuiz.videoApoio} compact defaultExpanded />
+              )}
+
+              <p className="text-sm sm:text-base font-bold text-[var(--es-text)] leading-relaxed">
+                {currentQuiz.pergunta}
+              </p>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowQuizHint((h) => !h)}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:underline cursor-pointer"
+                >
+                  <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{showQuizHint ? 'Ocultar dica' : 'Precisa de uma dica?'}</span>
+                </button>
+                {quizAnsweredCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleResetQuiz}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[var(--es-muted)] hover:text-[var(--es-blue-dark)] cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Reiniciar quiz</span>
+                  </button>
+                )}
+              </div>
+
+              {showQuizHint && (
+                <div className="rounded-lg border border-[var(--es-border)] bg-[var(--es-amber-soft)] p-3 text-xs text-[var(--es-text)]">
+                  <strong>Dica:</strong> {currentQuiz.dica}
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                {currentQuiz.opcoes.map((opcao, idx) => {
+                  const isAnswered = selectedAnswer !== null;
+                  const isCorrect = idx === currentQuiz.correta;
+                  const isChosen = idx === selectedAnswer;
+
+                  let stateClasses =
+                    'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:border-[var(--es-blue)] hover:bg-[var(--es-blue-soft)]';
+                  if (isAnswered) {
+                    if (isCorrect) {
+                      stateClasses =
+                        'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-green)]';
+                    } else if (isChosen) {
+                      stateClasses =
+                        'border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] text-[var(--es-danger-text)]';
+                    } else {
+                      stateClasses = 'border-[var(--es-border)] bg-[var(--es-bg)] opacity-70';
+                    }
+                  }
+
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      disabled={isAnswered}
+                      onClick={() => handleSelectQuizOption(idx)}
+                      className={`flex w-full items-start justify-between gap-3 rounded-lg border-2 px-4 py-3 text-left text-sm font-semibold transition-colors cursor-pointer disabled:cursor-default ${stateClasses}`}
+                    >
+                      <span>{opcao}</span>
+                      {isAnswered && isCorrect && (
+                        <CheckCircle2 className="h-5 w-5 shrink-0" aria-label="Resposta correta" />
+                      )}
+                      {isAnswered && isChosen && !isCorrect && (
+                        <XCircle className="h-5 w-5 shrink-0" aria-label="Resposta incorreta" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedAnswer !== null && (
+                <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-green-soft)] p-4 text-sm text-[var(--es-text)] space-y-2">
+                  <p className="font-extrabold text-[var(--es-green)]">
+                    {selectedAnswer === currentQuiz.correta
+                      ? 'Correto — excelente leitura da videoaula!'
+                      : 'Vamos revisar juntos com base no vídeo:'}
+                  </p>
+                  <p className="leading-relaxed">{currentQuiz.explicacao}</p>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--es-border)]">
+                <div className="flex flex-wrap gap-1">
+                  {filteredQuizzes.map((qItem, idx) => (
+                    <button
+                      key={qItem.id}
+                      type="button"
+                      aria-label={`Ir para questão ${idx + 1}`}
+                      onClick={() => {
+                        onChangeQuizIndex(idx);
+                        setSelectedAnswer(null);
+                        setShowQuizHint(false);
+                        setShowQuizVideo(false);
+                      }}
+                      className={`h-2.5 w-5 rounded-sm transition-colors cursor-pointer ${
+                        idx === safeIndex
+                          ? 'bg-[var(--es-btn-blue)]'
+                          : quizSessionResults[qItem.id] === true
+                          ? 'bg-[var(--es-btn-green)]'
+                          : quizSessionResults[qItem.id] === false
+                          ? 'bg-[var(--es-danger-text)]'
+                          : 'bg-[var(--es-border)]'
+                      }`}
+                    />
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleNextQuestion}
+                  className="rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Próxima questão →
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Bloco 2: Atividade Interativa com Imagens de Sinais */}
+      <SignIdentificationActivity items={signItems} onProject={onProject} />
+    </section>
+  );
+}

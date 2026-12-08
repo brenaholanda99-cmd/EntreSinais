@@ -1,0 +1,8 @@
+{
+  "name": "EntreSinais",
+  "description": "Plataforma educacional gratuita de extensão universitária para apoiar escolas na integração da Libras às disciplinas do Ensino Fundamental e Médio, com planos de aula, quizzes e videoaulas do YouTube.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

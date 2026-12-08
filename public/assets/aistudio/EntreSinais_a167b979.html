@@ -1,0 +1,2518 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EntreSinais — Integração da Libras na Educação Básica</title>
+  <meta name="description" content="Plataforma educacional gratuita de extensão universitária para apoiar escolas públicas e privadas na integração da Libras às disciplinas do Ensino Fundamental e Médio." />
+  <style>
+    :root {
+      --blue-main: #2868A9;
+      --blue-dark: #1D4F83;
+      --blue-soft: #E8F1FA;
+      --green: #42A58A;
+      --green-dark: #256F5B;
+      --green-soft: #E7F6F1;
+      --yellow: #F0B85C;
+      --yellow-soft: #FEF6E6;
+      --bg-light: #F4F7FB;
+      --surface: #FFFFFF;
+      --text: #203A59;
+      --text-muted: #4E6580;
+      --border: #D5E0EC;
+      --danger: #B83A3A;
+      --danger-soft: #FDECEC;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --shadow: 0 4px 16px rgba(29, 79, 131, 0.08);
+      --shadow-lg: 0 12px 32px rgba(29, 79, 131, 0.14);
+      --font-scale: 1;
+      --transition: 0.2s ease;
+    }
+
+    /* Alto contraste acessível */
+    body.high-contrast {
+      --blue-main: #0D3A6B;
+      --blue-dark: #072242;
+      --blue-soft: #DCE9F9;
+      --green: #1B6B54;
+      --green-dark: #104938;
+      --yellow: #F5B03D;
+      --bg-light: #FFFFFF;
+      --surface: #FFFFFF;
+      --text: #0A1929;
+      --text-muted: #1E3247;
+      --border: #203A59;
+      --shadow: 0 0 0 2px #203A59;
+    }
+
+    body.reduce-motion *,
+    body.reduce-motion *::before,
+    body.reduce-motion *::after {
+      transition: none !important;
+      animation: none !important;
+      scroll-behavior: auto !important;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      font-size: calc(16px * var(--font-scale));
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: var(--bg-light);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Pular para o conteúdo */
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 0;
+      background: var(--yellow);
+      color: var(--text);
+      font-weight: 700;
+      padding: 0.75rem 1.25rem;
+      z-index: 2000;
+      border-radius: 0 0 var(--radius-sm) 0;
+      text-decoration: none;
+    }
+    .skip-link:focus {
+      left: 0;
+    }
+
+    :focus-visible {
+      outline: 3px solid var(--yellow);
+      outline-offset: 2px;
+    }
+
+    /* Utilitários */
+    .container {
+      width: 100%;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 1rem;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* Barra de Acessibilidade */
+    .a11y-bar {
+      background-color: var(--blue-dark);
+      color: #FFFFFF;
+      font-size: 0.85rem;
+      padding: 0.45rem 0;
+    }
+    .a11y-bar-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .a11y-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      align-items: center;
+    }
+    .a11y-btn {
+      background: rgba(255, 255, 255, 0.14);
+      color: #FFFFFF;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 6px;
+      padding: 0.25rem 0.6rem;
+      font-size: 0.8rem;
+      cursor: pointer;
+      font-weight: 600;
+      transition: background var(--transition);
+    }
+    .a11y-btn:hover,
+    .a11y-btn[aria-pressed="true"] {
+      background: var(--yellow);
+      color: var(--text);
+      border-color: var(--yellow);
+    }
+
+    /* Cabeçalho e Navegação */
+    .site-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 2px 10px rgba(29, 79, 131, 0.05);
+    }
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.75rem 1rem;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      text-decoration: none;
+      color: var(--text);
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 0;
+      text-align: left;
+    }
+    .brand-logo {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--blue-main), var(--green));
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      color: #FFFFFF;
+    }
+    .brand-name {
+      font-size: 1.25rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--blue-dark);
+      display: block;
+      line-height: 1.1;
+    }
+    .brand-tag {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      font-weight: 600;
+      display: block;
+    }
+
+    .nav-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      background: var(--blue-soft);
+      color: var(--blue-dark);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.5rem 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .main-nav {
+      display: none;
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      background: var(--surface);
+      border-bottom: 2px solid var(--blue-main);
+      padding: 1rem;
+      box-shadow: var(--shadow-lg);
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+    .main-nav.open {
+      display: flex;
+    }
+
+    .nav-btn {
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-weight: 600;
+      font-size: 0.95rem;
+      padding: 0.6rem 0.85rem;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      text-align: left;
+      transition: all var(--transition);
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    .nav-btn:hover {
+      background: var(--blue-soft);
+      color: var(--blue-dark);
+    }
+    .nav-btn.active {
+      background: var(--blue-main);
+      color: #FFFFFF;
+    }
+
+    /* Seletor de Perfil / Papel Demonstrável */
+    .role-bar {
+      background: var(--blue-soft);
+      border-bottom: 1px solid var(--border);
+      padding: 0.55rem 0;
+    }
+    .role-bar-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem;
+    }
+    .role-label {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--blue-dark);
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .role-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+    .role-pill {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 0.3rem 0.85rem;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all var(--transition);
+    }
+    .role-pill:hover {
+      border-color: var(--blue-main);
+      color: var(--blue-dark);
+    }
+    .role-pill.active {
+      background: var(--blue-dark);
+      color: #FFFFFF;
+      border-color: var(--blue-dark);
+    }
+
+    /* Conteúdo Principal e Views */
+    main {
+      padding: 1.5rem 0 3.5rem;
+      min-height: 70vh;
+    }
+    .view-section {
+      display: none;
+    }
+    .view-section.active {
+      display: block;
+      animation: fadeIn 0.25s ease;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, var(--blue-dark) 0%, var(--blue-main) 65%, #2C7E76 100%);
+      color: #FFFFFF;
+      border-radius: 18px;
+      padding: 2rem 1.5rem;
+      box-shadow: var(--shadow-lg);
+      margin-bottom: 2rem;
+      position: relative;
+      overflow: hidden;
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1.75rem;
+      align-items: center;
+    }
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      padding: 0.35rem 0.85rem;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      margin-bottom: 1rem;
+    }
+    .hero h1 {
+      margin: 0 0 0.75rem;
+      font-size: clamp(1.65rem, 3.6vw, 2.55rem);
+      line-height: 1.2;
+      font-weight: 800;
+    }
+    .hero-slogan {
+      font-size: clamp(1.05rem, 2vw, 1.25rem);
+      font-weight: 600;
+      color: var(--yellow);
+      margin: 0 0 1rem;
+    }
+    .hero p {
+      margin: 0 0 1.4rem;
+      max-width: 62ch;
+      color: #EEF5FC;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+    .hero-card {
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: var(--radius);
+      padding: 1.25rem;
+      backdrop-filter: blur(6px);
+    }
+    .hero-card h2 {
+      font-size: 1rem;
+      margin: 0 0 0.75rem;
+      color: var(--yellow);
+    }
+    .hero-card ul {
+      margin: 0;
+      padding-left: 1.15rem;
+      font-size: 0.92rem;
+    }
+    .hero-card li + li {
+      margin-top: 0.45rem;
+    }
+
+    /* Botões */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      border-radius: var(--radius-sm);
+      padding: 0.65rem 1.15rem;
+      font-weight: 700;
+      font-size: 0.92rem;
+      border: 1px solid transparent;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all var(--transition);
+    }
+    .btn-primary {
+      background: var(--blue-main);
+      color: #FFFFFF;
+    }
+    .btn-primary:hover {
+      background: var(--blue-dark);
+    }
+    .btn-yellow {
+      background: var(--yellow);
+      color: var(--text);
+    }
+    .btn-yellow:hover {
+      filter: brightness(0.95);
+    }
+    .btn-green {
+      background: var(--green-dark);
+      color: #FFFFFF;
+    }
+    .btn-green:hover {
+      background: #1C5545;
+    }
+    .btn-outline {
+      background: var(--surface);
+      color: var(--blue-dark);
+      border-color: var(--border);
+    }
+    .btn-outline:hover {
+      background: var(--blue-soft);
+      border-color: var(--blue-main);
+    }
+    .btn-outline-light {
+      background: transparent;
+      color: #FFFFFF;
+      border-color: rgba(255, 255, 255, 0.55);
+    }
+    .btn-outline-light:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+    .btn-danger {
+      background: var(--danger-soft);
+      color: var(--danger);
+      border-color: #F3C3C3;
+    }
+    .btn-danger:hover {
+      background: var(--danger);
+      color: #FFFFFF;
+    }
+    .btn-sm {
+      padding: 0.42rem 0.78rem;
+      font-size: 0.83rem;
+    }
+
+    /* Cabeçalhos de seção e Grids */
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+    }
+    .section-head h2, .section-head h1 {
+      margin: 0;
+      font-size: clamp(1.35rem, 2.5vw, 1.85rem);
+      color: var(--blue-dark);
+    }
+    .section-head p {
+      margin: 0.3rem 0 0;
+      color: var(--text-muted);
+      max-width: 65ch;
+    }
+
+    .grid {
+      display: grid;
+      gap: 1rem;
+    }
+    .grid-2 { grid-template-columns: 1fr; }
+    .grid-3 { grid-template-columns: 1fr; }
+    .grid-4 { grid-template-columns: 1fr; }
+
+    /* Cartões */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.25rem;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .card-interactive {
+      transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
+    }
+    .card-interactive:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-lg);
+      border-color: var(--blue-main);
+    }
+    .card h3 {
+      margin: 0;
+      font-size: 1.12rem;
+      color: var(--blue-dark);
+    }
+    .card p {
+      margin: 0;
+      color: var(--text-muted);
+      font-size: 0.94rem;
+    }
+
+    /* Badges / Tags */
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+    }
+    .badge-blue { background: var(--blue-soft); color: var(--blue-dark); }
+    .badge-green { background: var(--green-soft); color: var(--green-dark); }
+    .badge-yellow { background: var(--yellow-soft); color: #7C520C; }
+
+    /* Alertas e Avisos de Protótipo */
+    .notice {
+      border-radius: var(--radius-sm);
+      padding: 0.9rem 1rem;
+      border-left: 4px solid var(--blue-main);
+      background: var(--blue-soft);
+      color: var(--text);
+      font-size: 0.9rem;
+      margin-bottom: 1.25rem;
+    }
+    .notice-warn {
+      border-left-color: var(--yellow);
+      background: var(--yellow-soft);
+    }
+    .notice-green {
+      border-left-color: var(--green-dark);
+      background: var(--green-soft);
+    }
+
+    /* Formulários */
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0.9rem;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+    .field label {
+      font-weight: 700;
+      font-size: 0.88rem;
+      color: var(--text);
+    }
+    .input, select, textarea {
+      width: 100%;
+      padding: 0.62rem 0.8rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.94rem;
+    }
+    textarea {
+      min-height: 90px;
+      resize: vertical;
+    }
+
+    /* Barra de filtros */
+    .filter-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem;
+      margin-bottom: 1.25rem;
+      box-shadow: var(--shadow);
+    }
+
+    /* Detalhe linguístico */
+    .ling-box {
+      background: var(--bg-light);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--green);
+      border-radius: var(--radius-sm);
+      padding: 0.75rem 0.9rem;
+      font-size: 0.88rem;
+    }
+    .ling-box strong {
+      color: var(--green-dark);
+    }
+
+    /* Tabs internas */
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 1.25rem;
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 0.65rem;
+    }
+    .tab-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.5rem 0.95rem;
+      border-radius: var(--radius-sm);
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    .tab-btn.active {
+      background: var(--blue-main);
+      color: #FFFFFF;
+      border-color: var(--blue-main);
+    }
+
+    /* Quiz Interativo */
+    .quiz-option {
+      width: 100%;
+      text-align: left;
+      background: var(--bg-light);
+      border: 2px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.8rem 1rem;
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--text);
+      transition: all var(--transition);
+    }
+    .quiz-option:hover:not(:disabled) {
+      border-color: var(--blue-main);
+      background: var(--blue-soft);
+    }
+    .quiz-option.correct {
+      border-color: var(--green-dark);
+      background: var(--green-soft);
+      color: var(--green-dark);
+    }
+    .quiz-option.incorrect {
+      border-color: var(--danger);
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    /* Tabelas responsivas */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    th, td {
+      padding: 0.75rem 0.9rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      background: var(--blue-soft);
+      color: var(--blue-dark);
+      font-weight: 700;
+    }
+
+    /* KPI / Indicadores */
+    .kpi-value {
+      font-size: 2rem;
+      font-weight: 800;
+      color: var(--blue-main);
+      line-height: 1.1;
+    }
+
+    /* Modal e Modo Projeção em Tela Cheia */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(16, 33, 54, 0.7);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      z-index: 500;
+    }
+    .modal-backdrop.open {
+      display: flex;
+    }
+    .modal-box {
+      background: var(--surface);
+      color: var(--text);
+      border-radius: var(--radius);
+      max-width: 760px;
+      width: 100%;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 1.5rem;
+      box-shadow: var(--shadow-lg);
+      position: relative;
+    }
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 1rem;
+      margin-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.75rem;
+    }
+
+    /* Tela de Projeção para Lousa/Datashow */
+    .projection-overlay {
+      position: fixed;
+      inset: 0;
+      background: #0F2742;
+      color: #FFFFFF;
+      z-index: 1000;
+      display: none;
+      flex-direction: column;
+      padding: 1.5rem;
+      overflow-y: auto;
+    }
+    .projection-overlay.open {
+      display: flex;
+    }
+    .projection-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+      padding-bottom: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .projection-body {
+      max-width: 960px;
+      margin: auto;
+      width: 100%;
+      background: rgba(255, 255, 255, 0.08);
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      border-radius: 16px;
+      padding: 2rem;
+    }
+    .projection-body h2 {
+      font-size: clamp(1.6rem, 3.5vw, 2.5rem);
+      color: var(--yellow);
+      margin-top: 0;
+    }
+    .projection-body p, .projection-body li {
+      font-size: clamp(1.1rem, 2vw, 1.4rem);
+      line-height: 1.55;
+    }
+    .projection-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-top: 1.5rem;
+      padding-top: 1rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.22);
+    }
+
+    /* Toast de feedback */
+    .toast {
+      position: fixed;
+      bottom: 1.25rem;
+      right: 1.25rem;
+      background: var(--blue-dark);
+      color: #FFFFFF;
+      padding: 0.8rem 1.15rem;
+      border-radius: var(--radius-sm);
+      box-shadow: var(--shadow-lg);
+      z-index: 1200;
+      font-weight: 600;
+      display: none;
+      max-width: 340px;
+    }
+    .toast.show {
+      display: block;
+    }
+
+    /* Rodapé */
+    .site-footer {
+      background: var(--blue-dark);
+      color: #E6EFF8;
+      padding: 2rem 0;
+      font-size: 0.9rem;
+    }
+    .footer-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1.5rem;
+    }
+    .site-footer h3 {
+      color: var(--yellow);
+      margin: 0 0 0.5rem;
+      font-size: 1rem;
+    }
+
+    /* Media Queries - Tablet e Desktop */
+    @media (min-width: 640px) {
+      .grid-2 { grid-template-columns: repeat(2, 1fr); }
+      .form-grid-2 { grid-template-columns: repeat(2, 1fr); }
+      .form-grid-4 { grid-template-columns: repeat(2, 1fr); }
+      .footer-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    @media (min-width: 900px) {
+      .nav-toggle { display: none; }
+      .main-nav {
+        display: flex !important;
+        position: static;
+        flex-direction: row;
+        border: none;
+        box-shadow: none;
+        padding: 0;
+        background: transparent;
+      }
+      .hero { padding: 3rem 2.5rem; }
+      .hero-grid { grid-template-columns: 1.4fr 1fr; }
+      .grid-3 { grid-template-columns: repeat(3, 1fr); }
+      .grid-4 { grid-template-columns: repeat(4, 1fr); }
+      .form-grid-4 { grid-template-columns: repeat(4, 1fr); }
+      .footer-grid { grid-template-columns: 1.4fr 1fr 1fr; }
+    }
+
+    /* Impressão de Planos de Aula */
+    @media print {
+      .a11y-bar, .site-header, .role-bar, .site-footer, .no-print, .projection-overlay, .modal-backdrop {
+        display: none !important;
+      }
+      body {
+        background: #FFFFFF;
+        color: #000000;
+      }
+      .card {
+        box-shadow: none;
+        border: 1px solid #999;
+        break-inside: avoid;
+      }
+      main {
+        padding: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a href="#conteudo-principal" class="skip-link">Pular para o conteúdo principal</a>
+
+  <!-- Barra de Acessibilidade -->
+  <div class="a11y-bar" role="region" aria-label="Recursos de acessibilidade">
+    <div class="container a11y-bar-inner">
+      <span>Projeto acadêmico de extensão universitária — Educação inclusiva e gratuita</span>
+      <div class="a11y-controls">
+        <button type="button" class="a11y-btn" id="btn-font-dec" aria-label="Diminuir tamanho da fonte">A-</button>
+        <button type="button" class="a11y-btn" id="btn-font-reset" aria-label="Restaurar tamanho da fonte">A</button>
+        <button type="button" class="a11y-btn" id="btn-font-inc" aria-label="Aumentar tamanho da fonte">A+</button>
+        <button type="button" class="a11y-btn" id="btn-contrast" aria-pressed="false">Alto Contraste</button>
+        <button type="button" class="a11y-btn" id="btn-motion" aria-pressed="false">Reduzir Animações</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cabeçalho -->
+  <header class="site-header">
+    <div class="header-inner">
+      <button type="button" class="brand" data-nav="inicio" aria-label="EntreSinais — Ir para a página inicial">
+        <span class="brand-logo" aria-hidden="true">
+          <!-- Ícone geométrico de mãos/conexão -->
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v0"/>
+            <path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/>
+            <path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/>
+            <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>
+          </svg>
+        </span>
+        <span>
+          <span class="brand-name">EntreSinais</span>
+          <span class="brand-tag">Libras nas disciplinas escolares</span>
+        </span>
+      </button>
+
+      <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="main-nav">
+        Menu ☰
+      </button>
+
+      <nav class="main-nav" id="main-nav" aria-label="Navegação principal">
+        <button type="button" class="nav-btn active" data-nav="inicio">Início</button>
+        <button type="button" class="nav-btn" data-nav="biblioteca">Biblioteca</button>
+        <button type="button" class="nav-btn" data-nav="professor">Área do Professor</button>
+        <button type="button" class="nav-btn" data-nav="estudante">Atividades</button>
+        <button type="button" class="nav-btn" data-nav="escola">Espaço da Escola</button>
+        <button type="button" class="nav-btn" data-nav="sobre">Sobre o Projeto</button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Seletor de Perfil Demonstrável -->
+  <div class="role-bar" role="region" aria-label="Simulação de perfil de usuário">
+    <div class="container role-bar-inner">
+      <div class="role-label">
+        <span>Modo de navegação (protótipo demonstrável):</span>
+        <span class="badge badge-yellow" id="current-role-badge">Visitante</span>
+      </div>
+      <div class="role-pills" role="group" aria-label="Alternar perfil">
+        <button type="button" class="role-pill active" data-role="visitante">Visitante</button>
+        <button type="button" class="role-pill" data-role="professor">Professor</button>
+        <button type="button" class="role-pill" data-role="estudante">Estudante</button>
+        <button type="button" class="role-pill" data-role="gestor">Gestor Escolar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Conteúdo Principal -->
+  <main id="conteudo-principal" class="container" tabindex="-1">
+
+    <!-- =========================================================
+         MÓDULO A: PÁGINA INICIAL
+         ========================================================= -->
+    <section id="view-inicio" class="view-section active" aria-labelledby="titulo-inicio">
+      <div class="hero">
+        <div class="hero-grid">
+          <div>
+            <div class="hero-badge">Iniciativa de Extensão Universitária • Ensino Fundamental e Médio</div>
+            <h1 id="titulo-inicio">Libras integrada ao dia a dia das disciplinas escolares.</h1>
+            <p class="hero-slogan">“Diferentes formas de aprender. Um mundo de possibilidades para comunicar.”</p>
+            <p>
+              O <strong>EntreSinais</strong> é uma plataforma educacional gratuita que apoia escolas públicas e privadas do Brasil a trabalhar a Língua Brasileira de Sinais (Libras) de maneira transversal, com planos de aula, atividades interativas e materiais contextuais para uso real em sala.
+            </p>
+            <div class="hero-actions">
+              <button type="button" class="btn btn-yellow" data-nav="biblioteca">Explorar Biblioteca</button>
+              <button type="button" class="btn btn-outline-light" data-nav="professor">Área do Professor</button>
+              <button type="button" class="btn btn-outline-light" data-nav="sobre">Princípios Pedagógicos</button>
+            </div>
+          </div>
+          <aside class="hero-card" aria-label="Compromisso linguístico e pedagógico">
+            <h2>Libras é língua com gramática própria</h2>
+            <ul>
+              <li><strong>Não é português sinalizado:</strong> rejeitamos a tradução palavra por palavra na ordem do português.</li>
+              <li><strong>Viso-espacial:</strong> valorizamos parâmetros (configuração de mão, ponto de articulação, movimento, orientação e expressões não-manuais).</li>
+              <li><strong>Transversalidade real:</strong> conecta Ciências, Matemática, História, Geografia, Português e Cultura Surda à prática docente.</li>
+            </ul>
+          </aside>
+        </div>
+      </div>
+
+      <div class="section-head">
+        <div>
+          <h2>Acesso rápido aos espaços</h2>
+          <p>Escolha o ambiente de acordo com o seu objetivo ou altere seu perfil de demonstração na barra superior.</p>
+        </div>
+      </div>
+
+      <div class="grid grid-4" style="margin-bottom: 2rem;">
+        <article class="card card-interactive">
+          <div class="badges"><span class="badge badge-blue">Aberto</span></div>
+          <h3>Biblioteca de Conteúdos</h3>
+          <p>Materiais organizados por disciplina, etapa e tema, com contexto de uso, gramática da Libras e sugestão de atividade.</p>
+          <button type="button" class="btn btn-outline btn-sm" data-nav="biblioteca">Acessar Biblioteca</button>
+        </article>
+
+        <article class="card card-interactive">
+          <div class="badges"><span class="badge badge-green">Docentes</span></div>
+          <h3>Área do Professor</h3>
+          <p>Crie, edite e organize planos de aula, projete atividades em tela cheia para a turma e imprima ou exporte roteiros.</p>
+          <button type="button" class="btn btn-outline btn-sm" data-nav="professor">Ir para Área do Professor</button>
+        </article>
+
+        <article class="card card-interactive">
+          <div class="badges"><span class="badge badge-yellow">Discentes</span></div>
+          <h3>Atividades e Quizzes</h3>
+          <p>Atividades interativas por etapa escolar com feedback formativo e acolhedor, sem exposição pública de notas.</p>
+          <button type="button" class="btn btn-outline btn-sm" data-nav="estudante">Abrir Atividades</button>
+        </article>
+
+        <article class="card card-interactive">
+          <div class="badges"><span class="badge badge-blue">Gestão</span></div>
+          <h3>Espaço da Escola</h3>
+          <p>Organize turmas, professores e acompanhe indicadores agregados de participação respeitando a privacidade dos estudantes.</p>
+          <button type="button" class="btn btn-outline btn-sm" data-nav="escola">Acessar Espaço da Escola</button>
+        </article>
+      </div>
+
+      <div class="card" style="background: linear-gradient(to right, #FFFFFF, var(--blue-soft));">
+        <div class="section-head" style="margin-bottom: 0.5rem;">
+          <div>
+            <h2>Como o EntreSinais apoia uma aula real?</h2>
+            <p>Um fluxo simples pensado para o tempo e a rotina de professores e estudantes de todo o Brasil.</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" data-nav="sobre">Conhecer o projeto</button>
+        </div>
+        <div class="grid grid-3">
+          <div>
+            <strong>1. Contexto disciplinar</strong>
+            <p>Em vez de listas isoladas de sinais, o professor encontra situações comunicativas dentro de Biologia, Frações, Cidadania ou Leitura.</p>
+          </div>
+          <div>
+            <strong>2. Planejamento ágil</strong>
+            <p>Os itens da biblioteca podem ser vinculados diretamente ao plano de aula, com adaptações para 1º ao 9º ano e Ensino Médio.</p>
+          </div>
+          <div>
+            <strong>3. Projeção e prática</strong>
+            <p>Com um clique, o docente projeta a atividade na lousa digital ou envia o quiz reflexivo para os estudantes praticarem.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         MÓDULO B: BIBLIOTECA DE CONTEÚDOS
+         ========================================================= -->
+    <section id="view-biblioteca" class="view-section" aria-labelledby="titulo-biblioteca">
+      <div class="section-head">
+        <div>
+          <h1 id="titulo-biblioteca">Biblioteca de Conteúdos</h1>
+          <p>Conteúdos contextualizados para integrar a Libras às disciplinas escolares, sempre respeitando sua estrutura linguística própria.</p>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-reset-filtros">Limpar filtros</button>
+      </div>
+
+      <div class="filter-panel" role="search" aria-label="Filtrar conteúdos da biblioteca">
+        <div class="form-grid form-grid-4">
+          <div class="field">
+            <label for="bib-busca">Palavra-chave</label>
+            <input type="search" id="bib-busca" class="input" placeholder="Ex.: célula, fração, saudação, espaço..." />
+          </div>
+          <div class="field">
+            <label for="bib-categoria">Categoria / Disciplina</label>
+            <select id="bib-categoria">
+              <option value="">Todas as categorias</option>
+              <option value="Saudações">Saudações</option>
+              <option value="Apresentações">Apresentações</option>
+              <option value="Ambiente Escolar">Ambiente Escolar</option>
+              <option value="Português">Português</option>
+              <option value="Matemática">Matemática</option>
+              <option value="Ciências">Ciências</option>
+              <option value="História">História</option>
+              <option value="Geografia">Geografia</option>
+              <option value="Cultura e Identidade Surda">Cultura e Identidade Surda</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="bib-etapa">Etapa escolar</label>
+            <select id="bib-etapa">
+              <option value="">Todas as etapas</option>
+              <option value="Fundamental I">Fundamental I (1º ao 5º ano)</option>
+              <option value="Fundamental II">Fundamental II (6º ao 9º ano)</option>
+              <option value="Ensino Médio">Ensino Médio (1ª a 3ª série)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="bib-nivel">Nível em Libras</label>
+            <select id="bib-nivel">
+              <option value="">Todos os níveis</option>
+              <option value="Introdutório">Introdutório</option>
+              <option value="Intermediário">Intermediário</option>
+              <option value="Aprofundamento">Aprofundamento</option>
+            </select>
+          </div>
+        </div>
+        <p id="bib-contador" style="margin: 0.75rem 0 0; font-size: 0.88rem; font-weight: 700; color: var(--blue-dark);" aria-live="polite"></p>
+      </div>
+
+      <div id="bib-lista" class="grid grid-3"></div>
+    </section>
+
+    <!-- =========================================================
+         MÓDULO C: ÁREA DO PROFESSOR
+         ========================================================= -->
+    <section id="view-professor" class="view-section" aria-labelledby="titulo-professor">
+      <div class="section-head">
+        <div>
+          <h1 id="titulo-professor">Área do Professor</h1>
+          <p>Organize planos de aula transversais, vincule materiais da biblioteca, projete em sala e imprima ou exporte seus roteiros.</p>
+        </div>
+        <div class="badges" id="prof-status-badge"></div>
+      </div>
+
+      <div class="notice notice-warn no-print">
+        <strong>Protótipo de demonstração local:</strong> O cadastro de perfil docente e os planos de aula criados ficam salvos exclusivamente no armazenamento local do seu navegador (<code>localStorage</code>). Nenhum dado é enviado a um servidor externo nesta etapa.
+      </div>
+
+      <div class="tabs no-print" role="tablist" aria-label="Seções do professor">
+        <button type="button" class="tab-btn active" data-prof-tab="planos" role="tab" aria-selected="true">Meus Planos de Aula</button>
+        <button type="button" class="tab-btn" data-prof-tab="editor" role="tab" aria-selected="false">Criar / Editar Plano</button>
+        <button type="button" class="tab-btn" data-prof-tab="conta" role="tab" aria-selected="false">Conta Docente (Demo)</button>
+      </div>
+
+      <!-- Sub-aba: Lista de Planos -->
+      <div id="prof-tab-planos" class="prof-tab-panel">
+        <div class="section-head no-print">
+          <p>Selecione um plano para <strong>projetar em tela cheia</strong> na sala de aula, editar ou imprimir.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-novo-plano">+ Novo Plano de Aula</button>
+        </div>
+        <div id="lista-planos" class="grid grid-2"></div>
+      </div>
+
+      <!-- Sub-aba: Editor de Plano -->
+      <div id="prof-tab-editor" class="prof-tab-panel" style="display: none;">
+        <form id="form-plano" class="card">
+          <h2 id="editor-titulo-form" style="margin: 0; color: var(--blue-dark);">Novo Plano de Aula com Libras</h2>
+          <input type="hidden" id="plano-id" />
+
+          <div class="form-grid form-grid-2">
+            <div class="field">
+              <label for="plano-titulo">Título do plano de aula *</label>
+              <input type="text" id="plano-titulo" class="input" required placeholder="Ex.: Frações e representações espaciais em Libras" />
+            </div>
+            <div class="field">
+              <label for="plano-disciplina">Disciplina *</label>
+              <select id="plano-disciplina" required>
+                <option value="Português">Português</option>
+                <option value="Matemática">Matemática</option>
+                <option value="Ciências">Ciências</option>
+                <option value="História">História</option>
+                <option value="Geografia">Geografia</option>
+                <option value="Interdisciplinar">Interdisciplinar / Cultura Surda</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="plano-etapa">Etapa *</label>
+              <select id="plano-etapa" required>
+                <option value="Fundamental I">Ensino Fundamental I</option>
+                <option value="Fundamental II">Ensino Fundamental II</option>
+                <option value="Ensino Médio">Ensino Médio</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="plano-serie">Ano / Série *</label>
+              <input type="text" id="plano-serie" class="input" required placeholder="Ex.: 7º ano ou 2ª série EM" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="plano-tema">Tema da aula *</label>
+            <input type="text" id="plano-tema" class="input" required placeholder="Ex.: Comunicação científica, classificadores espaciais e leitura visual" />
+          </div>
+
+          <div class="field">
+            <label for="plano-objetivos">Objetivos pedagógicos e linguísticos (sem português sinalizado)</label>
+            <textarea id="plano-objetivos" required placeholder="Descreva os objetivos da disciplina e como a gramática visual-espacial da Libras será valorizada..."></textarea>
+          </div>
+
+          <div class="field">
+            <label for="plano-roteiro">Roteiro de atividades em sala (passo a passo para projeção)</label>
+            <textarea id="plano-roteiro" required placeholder="Etapa 1: Contextualização visual...&#10;Etapa 2: Prática comunicativa em duplas...&#10;Etapa 3: Síntese coletiva..."></textarea>
+          </div>
+
+          <div class="field">
+            <label for="plano-recurso">Vincular conteúdo da Biblioteca (opcional)</label>
+            <select id="plano-recurso"></select>
+          </div>
+
+          <div class="hero-actions">
+            <button type="submit" class="btn btn-primary">Salvar Plano (Local)</button>
+            <button type="button" class="btn btn-outline" id="btn-cancelar-plano">Cancelar</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Sub-aba: Conta Docente Demo -->
+      <div id="prof-tab-conta" class="prof-tab-panel" style="display: none;">
+        <div class="grid grid-2">
+          <form id="form-prof-conta" class="card">
+            <h3>Identificação Docente (Armazenamento Local)</h3>
+            <p>Personalize o nome exibido nos seus planos impressos e exportados. Não há envio de dados a servidores.</p>
+            <div class="field">
+              <label for="prof-nome">Nome do(a) professor(a)</label>
+              <input type="text" id="prof-nome" class="input" placeholder="Ex.: Profa. Mariana Costa" />
+            </div>
+            <div class="field">
+              <label for="prof-escola">Escola / Rede</label>
+              <input type="text" id="prof-escola" class="input" placeholder="Ex.: E.E. Paulo Freire — Recife/PE" />
+            </div>
+            <div class="field">
+              <label for="prof-area">Área de atuação principal</label>
+              <input type="text" id="prof-area" class="input" placeholder="Ex.: Ciências da Natureza" />
+            </div>
+            <button type="submit" class="btn btn-green">Salvar Perfil Demonstrativo</button>
+          </form>
+
+          <div class="card">
+            <h3>Boas práticas ao criar aulas inclusivas</h3>
+            <ul>
+              <li>Organize as carteiras em semicírculo sempre que possível para garantir campo visual amplo a estudantes surdos e ouvintes.</li>
+              <li>Combine previamente sinais-termo ou apresente o contexto conceitual antes de introduzir o léxico.</li>
+              <li>Evite falar de costas enquanto escreve no quadro e use o <strong>Modo Projeção</strong> para apoiar instruções visuais.</li>
+              <li>Valorize expressões faciais e corporais: em Libras, elas exercem função gramatical (como marcação de interrogação e intensidade).</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         MÓDULO D: ESPAÇO DO ESTUDANTE
+         ========================================================= -->
+    <section id="view-estudante" class="view-section" aria-labelledby="titulo-estudante">
+      <div class="section-head">
+        <div>
+          <h1 id="titulo-estudante">Espaço do Estudante — Atividades e Quizzes</h1>
+          <p>Explore atividades atribuídas para a sua etapa escolar e pratique com retorno educativo individual, sem exposição pública de desempenho.</p>
+        </div>
+        <div class="field" style="min-width: 220px;">
+          <label for="est-etapa">Filtrar por sua etapa</label>
+          <select id="est-etapa">
+            <option value="">Todas as etapas</option>
+            <option value="Fundamental I">Fundamental I</option>
+            <option value="Fundamental II">Fundamental II</option>
+            <option value="Ensino Médio">Ensino Médio</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="notice notice-green">
+        <strong>Privacidade e acolhimento:</strong> Seus acertos e reflexões são exibidos apenas para você como apoio à aprendizagem. Não há rankings públicos nem coleta de dados pessoais.
+      </div>
+
+      <div class="grid grid-2" style="margin-bottom: 1.75rem;">
+        <div class="card">
+          <h3>Atividades atribuídas (turma demonstrativa)</h3>
+          <div id="est-atribuidas" class="grid"></div>
+        </div>
+
+        <div class="card">
+          <h3>Quiz Interativo — Libras em Contexto</h3>
+          <p id="quiz-progresso" style="font-weight: 700; color: var(--blue-main);"></p>
+          <div id="quiz-container"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         MÓDULO E: ESPAÇO DA ESCOLA / GESTOR ESCOLAR
+         ========================================================= -->
+    <section id="view-escola" class="view-section" aria-labelledby="titulo-escola">
+      <div class="section-head">
+        <div>
+          <h1 id="titulo-escola">Espaço da Escola e Gestão Escolar</h1>
+          <p>Organize instituição, docentes e turmas, acompanhe os materiais utilizados e visualize indicadores agregados de participação.</p>
+        </div>
+      </div>
+
+      <div class="notice notice-warn">
+        <strong>Protótipo com dados fictícios e locais:</strong> Os indicadores iniciais são exemplos ilustrativos. Alterações feitas nos cadastros ficam salvas apenas neste navegador e <strong>não são enviadas a servidores</strong>. Em respeito ao ECA e à LGPD, este painel não coleta nomes, CPFs ou notas individuais de menores de idade.
+      </div>
+
+      <!-- Indicadores Agregados -->
+      <div class="grid grid-4" style="margin-bottom: 1.5rem;">
+        <div class="card">
+          <span class="badge badge-blue">Agregado</span>
+          <div class="kpi-value" id="kpi-turmas">0</div>
+          <strong>Turmas organizadas</strong>
+          <p>Fundamental e Médio</p>
+        </div>
+        <div class="card">
+          <span class="badge badge-green">Agregado</span>
+          <div class="kpi-value" id="kpi-docentes">0</div>
+          <strong>Docentes participantes</strong>
+          <p>Com planos ativos</p>
+        </div>
+        <div class="card">
+          <span class="badge badge-yellow">Agregado</span>
+          <div class="kpi-value" id="kpi-planos">0</div>
+          <strong>Planos de aula na escola</strong>
+          <p>Transversais em Libras</p>
+        </div>
+        <div class="card">
+          <span class="badge badge-blue">Sem exposição individual</span>
+          <div class="kpi-value" id="kpi-participacao">78%</div>
+          <strong>Engajamento médio por turma</strong>
+          <p>Indicador anônimo agregado</p>
+        </div>
+      </div>
+
+      <div class="grid grid-2" style="margin-bottom: 1.5rem;">
+        <!-- Instituição -->
+        <form id="form-escola-info" class="card">
+          <h3>Dados da Instituição (Local / Demo)</h3>
+          <div class="field">
+            <label for="esc-nome">Nome da escola</label>
+            <input type="text" id="esc-nome" class="input" required />
+          </div>
+          <div class="form-grid form-grid-2">
+            <div class="field">
+              <label for="esc-rede">Rede de ensino</label>
+              <select id="esc-rede">
+                <option value="Pública Estadual">Pública Estadual</option>
+                <option value="Pública Municipal">Pública Municipal</option>
+                <option value="Pública Federal">Pública Federal</option>
+                <option value="Privada">Privada</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="esc-uf">Cidade / UF</label>
+              <input type="text" id="esc-uf" class="input" required />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Atualizar Escola (Local)</button>
+        </form>
+
+        <!-- Cadastrar Turma / Professor -->
+        <form id="form-turma" class="card">
+          <h3>Cadastrar Turma e Docente Responsável</h3>
+          <div class="form-grid form-grid-2">
+            <div class="field">
+              <label for="turma-nome">Turma</label>
+              <input type="text" id="turma-nome" class="input" required placeholder="Ex.: 8º Ano B" />
+            </div>
+            <div class="field">
+              <label for="turma-etapa">Etapa</label>
+              <select id="turma-etapa">
+                <option value="Fundamental I">Fundamental I</option>
+                <option value="Fundamental II">Fundamental II</option>
+                <option value="Ensino Médio">Ensino Médio</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="turma-docente">Docente / Colaborador(a)</label>
+              <input type="text" id="turma-docente" class="input" required placeholder="Ex.: Prof. Carlos Eduardo" />
+            </div>
+            <div class="field">
+              <label for="turma-disciplina">Disciplina integrada</label>
+              <input type="text" id="turma-disciplina" class="input" required placeholder="Ex.: História" />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-green btn-sm">Adicionar Turma (Local)</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h3>Turmas, docentes e participação agregada (dados fictícios demonstrativos)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Turma</th>
+                <th>Etapa</th>
+                <th>Docente</th>
+                <th>Disciplina</th>
+                <th>Participação agregada</th>
+                <th>Ação</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-turmas"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         MÓDULO F: SOBRE O PROJETO, PRINCÍPIOS E ACESSIBILIDADE
+         ========================================================= -->
+    <section id="view-sobre" class="view-section" aria-labelledby="titulo-sobre">
+      <div class="section-head">
+        <div>
+          <h1 id="titulo-sobre">Sobre o Projeto e Proposta Pedagógica</h1>
+          <p>Iniciativa acadêmica e de extensão universitária voltada à democratização da Libras na Educação Básica brasileira.</p>
+        </div>
+      </div>
+
+      <div class="grid grid-2" style="margin-bottom: 1.5rem;">
+        <article class="card">
+          <h3>Princípios Linguísticos: Libras não é português sinalizado</h3>
+          <p>
+            A Lei nº 10.436/2002 e o Decreto nº 5.626/2005 reconhecem a Libras como meio legal de comunicação e expressão, com sistema linguístico próprio.
+          </p>
+          <p>
+            O <strong>português sinalizado</strong> consiste em usar sinais da Libras seguindo a ordem linear e a morfologia da língua portuguesa — prática que descaracteriza a Libras e dificulta a compreensão real pela comunidade surda. No EntreSinais, cada atividade explicita:
+          </p>
+          <ul>
+            <li><strong>Estrutura espacial e direcionalidade:</strong> uso de referentes no espaço de sinalização.</li>
+            <li><strong>Expressões não-manuais (ENM):</strong> movimentos de sobrancelha, cabeça e tronco com valor sintático.</li>
+            <li><strong>Classificadores e simultaneidade:</strong> representação visual de formas, deslocamentos e relações matemáticas ou científicas.</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>Acessibilidade Digital e Inclusão Escolar</h3>
+          <p>
+            Projetado com foco em usabilidade para adolescentes e adultos, o EntreSinais adota diretrizes de acessibilidade web (WCAG):
+          </p>
+          <ul>
+            <li>Navegação integral por teclado e atalho de salto para o conteúdo principal.</li>
+            <li>Contraste verificado nas combinações de cores e modo de Alto Contraste ativável no topo.</li>
+            <li>Controle de tamanho de fonte e opção de redução de animações.</li>
+            <li>Modo de projeção em sala de aula para ampliar a leitura visual coletiva.</li>
+            <li>Proteção de dados de menores: coleta mínima e métricas apenas agregadas na gestão escolar.</li>
+          </ul>
+          <div class="ling-box">
+            <strong>Extensão Universitária:</strong> Este protótipo pode ser expandido com vídeos gravados por sinalizantes surdos nativos e intérpretes educacionais, repositórios colaborativos e integração institucional com secretarias de educação.
+          </div>
+        </article>
+      </div>
+
+      <div class="card">
+        <h3>Reiniciar dados de demonstração</h3>
+        <p>Deseja restaurar os planos de aula, turmas e quizzes de exemplo para o estado inicial do protótipo?</p>
+        <div>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-reset-demo">Restaurar dados iniciais do protótipo</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Rodapé -->
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div>
+        <h3>EntreSinais</h3>
+        <p>“Diferentes formas de aprender. Um mundo de possibilidades para comunicar.”</p>
+        <p style="font-size: 0.82rem; opacity: 0.9;">Protótipo acadêmico/extensão universitária — Interface demonstrativa sem conexão com servidor externo.</p>
+      </div>
+      <div>
+        <h3>Módulos</h3>
+        <p style="margin: 0.2rem 0;"><button type="button" class="a11y-btn" data-nav="biblioteca">Biblioteca de Conteúdos</button></p>
+        <p style="margin: 0.2rem 0;"><button type="button" class="a11y-btn" data-nav="professor">Área do Professor</button></p>
+        <p style="margin: 0.2rem 0;"><button type="button" class="a11y-btn" data-nav="estudante">Atividades e Quizzes</button></p>
+      </div>
+      <div>
+        <h3>Compromisso</h3>
+        <p style="margin: 0;">Valorização da comunidade surda, acessibilidade pedagógica e apoio às escolas públicas e privadas de todo o Brasil.</p>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Modal de Detalhes da Biblioteca -->
+  <div class="modal-backdrop" id="modal-item" role="dialog" aria-modal="true" aria-labelledby="modal-item-titulo">
+    <div class="modal-box">
+      <div class="modal-head">
+        <div>
+          <div class="badges" id="modal-item-badges" style="margin-bottom: 0.4rem;"></div>
+          <h2 id="modal-item-titulo" style="margin: 0; color: var(--blue-dark);"></h2>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="modal-fechar" aria-label="Fechar janela">Fechar ✕</button>
+      </div>
+      <div id="modal-item-corpo" class="grid"></div>
+    </div>
+  </div>
+
+  <!-- Modo Projeção em Tela Cheia -->
+  <div class="projection-overlay" id="projection-overlay" role="dialog" aria-modal="true" aria-labelledby="proj-titulo">
+    <div class="projection-top">
+      <div>
+        <span class="badge badge-yellow" id="proj-meta">Modo Projeção em Sala</span>
+        <strong style="margin-left: 0.6rem;">EntreSinais</strong>
+      </div>
+      <div class="hero-actions">
+        <button type="button" class="btn btn-outline-light btn-sm" id="btn-fullscreen-native">Tela Cheia do Navegador</button>
+        <button type="button" class="btn btn-yellow btn-sm" id="btn-fechar-proj">Sair da Projeção (ESC)</button>
+      </div>
+    </div>
+
+    <div class="projection-body">
+      <h2 id="proj-titulo"></h2>
+      <div id="proj-conteudo"></div>
+      <div class="projection-footer">
+        <button type="button" class="btn btn-outline-light" id="proj-prev">← Etapa anterior</button>
+        <span id="proj-step-info" style="font-weight: 700;"></span>
+        <button type="button" class="btn btn-yellow" id="proj-next">Próxima etapa →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast de Feedback -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* =========================================================
+         1. DADOS INICIAIS (PEDAGÓGICOS + PROTÓTIPO)
+         ========================================================= */
+      const BIBLIOTECA_INICIAL = [
+        {
+          id: "lib-1",
+          titulo: "Cumprimentos e turnos de conversa na chegada à escola",
+          categoria: "Saudações",
+          disciplina: "Comunicação e Convivência",
+          etapa: "Fundamental I",
+          nivel: "Introdutório",
+          contexto: "Acolhida na entrada da escola ou início da aula, estabelecendo contato visual antes de iniciar a sinalização.",
+          gramaticaLibras: "Na Libras, iniciar conversa exige atenção visual (tocar levemente no ombro, acenar no campo visual ou piscar a luz em sala). Saudações como BOM-DIA ou BOA-TARDE unem configuração de mão e expressão facial acolhedora, sem depender de preposições do português.",
+          praticaAula: "Organizar um círculo visual de 5 minutos no início da semana para que todos cumprimentem colegas com contato visual e expressões não-manuais adequadas.",
+          roteiroProjecao: [
+            "1. Antes de sinalizar, estabeleça contato visual com o interlocutor.",
+            "2. Pratique a diferença entre BOM-DIA / BOA-TARDE / BOA-NOITE observando ponto de articulação e movimento.",
+            "3. Pergunte TUDO-BEM? usando elevação de sobrancelhas (marcação não-manual interrogativa)."
+          ]
+        },
+        {
+          id: "lib-2",
+          titulo: "Apresentação pessoal, nome em datilologia e sinal pessoal",
+          categoria: "Apresentações",
+          disciplina: "Português / Acolhimento",
+          etapa: "Fundamental II",
+          nivel: "Introdutório",
+          contexto: "Apresentação entre estudantes e professores em início de semestre ou recepção de novos colegas.",
+          gramaticaLibras: "Em Libras, o 'sinal pessoal' identifica o sujeito na comunidade surda (batizado por pessoas surdas) a partir de características físicas ou traços marcantes. O nome próprio é soletrado em datilologia apenas na primeira apresentação. A estrutura típica é MEU NOME [datilologia] / MEU SINAL [sinal], sem uso de verbo de ligação 'ser'.",
+          praticaAula: "Discutir o respeito cultural ao sinal pessoal (explicar por que não se cria o próprio sinal isoladamente) e praticar a datilologia pausada e legível na altura do ombro.",
+          roteiroProjecao: [
+            "1. Datilologia: mantenha a mão firme na altura do ombro, sem 'pular' a cada letra.",
+            "2. Estrutura em Libras: EU NOME [soletração] / VOCÊ NOME QUAL? (expressão interrogativa no final).",
+            "3. Roda de debate: qual a importância do sinal pessoal na identidade surda?"
+          ]
+        },
+        {
+          id: "lib-3",
+          titulo: "Orientação e combinados no ambiente escolar",
+          categoria: "Ambiente Escolar",
+          disciplina: "Convivência / Todas as disciplinas",
+          etapa: "Fundamental I",
+          nivel: "Introdutório",
+          contexto: "Localização de biblioteca, secretaria, laboratório, refeitório e combinados visuais de sala de aula.",
+          gramaticaLibras: "Usa fortemente o espaço real ou sub-rogado: aponta-se ou direciona-se o movimento para o lado onde o espaço realmente está na escola (referenciação espacial), combinando substantivos compostos (ex.: SALA + LIVRO para biblioteca).",
+          praticaAula: "Criar com a turma um mapa visual bilíngue da escola (Português + referência de sinais e direções espaciais).",
+          roteiroProjecao: [
+            "1. Identifique espaços essenciais: SALA-DE-AULA, BIBLIOTECA, REFEITÓRIO, BANHEIRO.",
+            "2. Use a direcionalidade espacial para indicar 'perto', 'longe' e 'à direita/esquerda'.",
+            "3. Desafio em duplas: guiar um colega até um setor da escola usando apenas referências visuais."
+          ]
+        },
+        {
+          id: "lib-4",
+          titulo: "Gêneros textuais, leitura visual e contraste sintático",
+          categoria: "Português",
+          disciplina: "Português",
+          etapa: "Ensino Médio",
+          nivel: "Aprofundamento",
+          contexto: "Análise de textos narrativos e argumentativos para compreender que Libras (L1 de muitos surdos) e Português escrito (L2) têm ordens sintáticas distintas.",
+          gramaticaLibras: "Enquanto o Português segue predominantemente a ordem SVO (Sujeito-Verbo-Objeto) com conectivos e flexões verbais por sufixo, a Libras utiliza com frequência topicalização (Tópico-Comentário), verbos direcionais que concordam no espaço e negação marcada por movimento de cabeça simultâneo.",
+          praticaAula: "Comparar uma notícia curta em português escrito com a organização tópica em Libras (Tempo/Lugar -> Sujeito/Tópico -> Ação/Comentário), evitando o decalque palavra por palavra.",
+          roteiroProjecao: [
+            "1. Leia o parágrafo base da notícia em Português.",
+            "2. Identifique: ONDE? QUANDO? QUEM? O QUE FEZ?",
+            "3. Reorganize a cena no espaço visual antes de sinalizar (Tópico primeiro, Comentário depois)."
+          ]
+        },
+        {
+          id: "lib-5",
+          titulo: "Frações, proporções e uso espacial das mãos",
+          categoria: "Matemática",
+          disciplina: "Matemática",
+          etapa: "Fundamental II",
+          nivel: "Intermediário",
+          contexto: "Explicação de parte/todo, numerador/denominador e comparação de quantidades em problemas do cotidiano.",
+          gramaticaLibras: "Em vez de sinalizar números isolados com a palavra 'sobre', utilizam-se a disposição vertical/espacial das duas mãos (mão de apoio indicando o todo e mão dominante indicando as partes) e classificadores de divisão de área (círculo ou barra dividida no espaço).",
+          praticaAula: "Resolver problemas de divisão de alimentos ou tempo usando o espaço neutro à frente do corpo para representar o inteiro e suas partições.",
+          roteiroProjecao: [
+            "1. Represente o inteiro (barra ou círculo) no espaço à sua frente.",
+            "2. Divida visualmente em partes iguais (denominador) e destaque as partes tomadas (numerador).",
+            "3. Compare 1/2 e 1/4 visualmente no espaço antes de registrar no caderno."
+          ]
+        },
+        {
+          id: "lib-6",
+          titulo: "Célula, ecossistemas e processos em Ciências",
+          categoria: "Ciências",
+          disciplina: "Ciências",
+          etapa: "Fundamental II",
+          nivel: "Intermediário",
+          contexto: "Aula de Biologia/Ciências sobre funcionamento celular ou cadeia alimentar.",
+          gramaticaLibras: "Classificadores descritivos permitem mostrar membrana, núcleo e entrada/saída de substâncias simultaneamente — recurso altamente icônico e conceitual da Libras que facilita o raciocínio científico sem depender de tradução literal.",
+          praticaAula: "Construir modelos visuais com as mãos representando o transporte pela membrana celular e associar ao termo científico escrito no quadro.",
+          roteiroProjecao: [
+            "1. Observe a imagem da célula e destaque três estruturas: membrana, citoplasma e núcleo.",
+            "2. Use classificadores espaciais para representar 'envolver', 'entrar' e 'proteger'.",
+            "3. Conecte a explicação visual ao registro escrito dos conceitos."
+          ]
+        },
+        {
+          id: "lib-7",
+          titulo: "Linha do tempo, cidadania e marcos históricos",
+          categoria: "História",
+          disciplina: "História",
+          etapa: "Ensino Médio",
+          nivel: "Intermediário",
+          contexto: "Estudo de movimentos sociais, conquistas de direitos no Brasil e a história da educação de surdos (como o Congresso de Milão de 1880 e a Lei da Libras de 2002).",
+          gramaticaLibras: "A marcação temporal em Libras usa a linha imaginária do tempo em relação ao corpo: passado atrás do ombro, presente próximo ao corpo, futuro à frente. Advérbios de tempo costumam aparecer no início da sentença para situar todo o discurso.",
+          praticaAula: "Inserir os marcos da comunidade surda na linha do tempo da cidadania brasileira, praticando a marcação temporal no início das frases.",
+          roteiroProjecao: [
+            "1. Linha do tempo corporal: PASSADO (atrás), AGORA (centro), FUTURO (à frente).",
+            "2. Marco: 1857 (Fundação do INES) -> 1880 (Congresso de Milão) -> 2002 (Lei 10.436).",
+            "3. Debate: por que o reconhecimento linguístico é uma pauta de direitos humanos?"
+          ]
+        },
+        {
+          id: "lib-8",
+          titulo: "Regiões do Brasil, relevo e variação linguística na Libras",
+          categoria: "Geografia",
+          disciplina: "Geografia",
+          etapa: "Fundamental II",
+          nivel: "Intermediário",
+          contexto: "Estudo das regiões brasileiras articulado à diversidade regional da própria Libras.",
+          gramaticaLibras: "Assim como o português possui sotaques e regionalismos, a Libras apresenta variação lexical entre estados (ex.: sinais diferentes para cores, alimentos ou meses em SP, RJ, PE, RS, PA), mantendo sua unidade gramatical.",
+          praticaAula: "Relacionar o mapa das cinco macrorregiões do Brasil à valorização das variações regionais da Libras, combatendo preconceitos linguísticos.",
+          roteiroProjecao: [
+            "1. Localize no mapa as cinco regiões do Brasil usando pontos de referência espaciais.",
+            "2. Entenda o conceito de variação regional: 'diferente' não significa 'errado'.",
+            "3. Pesquise sinais locais da sua cidade ou estado com professores/intérpretes da rede."
+          ]
+        },
+        {
+          id: "lib-9",
+          titulo: "Cultura Surda, Arte Visual e Pedagogia Surda",
+          categoria: "Cultura e Identidade Surda",
+          disciplina: "Artes / Filosofia / Sociologia",
+          etapa: "Ensino Médio",
+          nivel: "Aprofundamento",
+          contexto: "Compreensão da surdez sob a perspectiva socioantropológica (diferença cultural e linguística) em oposição ao modelo clínico-patológico.",
+          gramaticaLibras: "A literatura e poesia em Libras exploram ritmo visual, simetria das mãos, configuração de mão recorrente (como poesia com uma única configuração) e expressões faciais poéticas — impossíveis de reproduzir em português sinalizado.",
+          praticaAula: "Analisar o conceito de 'experiência visual' e propor que estudantes observem como a comunicação visual transforma a convivência escolar.",
+          roteiroProjecao: [
+            "1. Diferença entre visão clínico-patológica (foco na falta) e socioantropológica (identidade e língua).",
+            "2. O que é experiência visual na cultura surda?",
+            "3. Proposta em grupo: tornar um evento da escola 100% acessível visualmente."
+          ]
+        }
+      ];
+
+      const PLANOS_INICIAIS = [
+        {
+          id: "plano-1",
+          titulo: "A Célula como Sistema Visual",
+          disciplina: "Ciências",
+          etapa: "Fundamental II",
+          serie: "7º ano",
+          tema: "Organização celular e comunicação científica em Libras",
+          objetivos: "Compreender as partes básicas da célula (membrana, citoplasma e núcleo) utilizando classificadores espaciais da Libras para representar funções celulares, evitando tradução literal.",
+          roteiro: "Etapa 1 (10 min): Apresentação visual do esquema celular no projetor.\nEtapa 2 (15 min): Demonstração de classificadores de fronteira (membrana) e fluxo de substâncias.\nEtapa 3 (15 min): Duplas explicam a função de uma organela sem usar oralidade, explorando o espaço de sinalização.\nEtapa 4 (10 min): Síntese escrita no caderno conectando os conceitos.",
+          recursoId: "lib-6",
+          criadoEm: "Exemplo do sistema"
+        },
+        {
+          id: "plano-2",
+          titulo: "Cidadania e Marcos da Comunidade Surda no Brasil",
+          disciplina: "História",
+          etapa: "Ensino Médio",
+          serie: "2ª série",
+          tema: "Direitos linguísticos, Lei nº 10.436/2002 e linha do tempo espacial",
+          objetivos: "Analisar a trajetória histórica da educação de surdos no Brasil e praticar a marcação temporal no início da sentença em Libras.",
+          roteiro: "Etapa 1 (10 min): Situar passado, presente e futuro no eixo temporal corporal.\nEtapa 2 (20 min): Leitura coletiva de marcos históricos (1857 INES, 1880 Congresso de Milão, 2002 Lei da Libras).\nEtapa 3 (20 min): Roda de discussão sobre acessibilidade linguística na própria escola.",
+          recursoId: "lib-7",
+          criadoEm: "Exemplo do sistema"
+        }
+      ];
+
+      const QUIZZES = [
+        {
+          id: "q1",
+          etapa: "Fundamental I",
+          disciplina: "Saudações e Convivência",
+          pergunta: "Ao iniciar uma conversa em Libras com um colega surdo que está olhando para outro lado, qual é a atitude mais adequada e respeitosa?",
+          opcoes: [
+            "Gritar bem alto o nome dele até que perceba.",
+            "Entrar no campo visual dele, acenar suavemente ou tocar de leve no ombro.",
+            "Sinalizar de costas para ele enquanto espera que adivinhe."
+          ],
+          correta: 1,
+          explicacao: "Na cultura surda, o contato visual é a base da interação. Entrar no campo visual ou tocar levemente no ombro estabelece atenção antes de sinalizar."
+        },
+        {
+          id: "q2",
+          etapa: "Fundamental II",
+          disciplina: "Português e Libras",
+          pergunta: "Por que o EntreSinais orienta a NÃO utilizar 'português sinalizado' nas aulas?",
+          opcoes: [
+            "Porque a Libras possui gramática, ordem sintática e recursos viso-espaciais próprios, não sendo uma cópia palavra por palavra do português.",
+            "Porque a Libras não possui regras gramaticais nem verbos.",
+            "Porque os sinais em Libras servem apenas para nomes de objetos concretos."
+          ],
+          correta: 0,
+          explicacao: "A Libras é uma língua natural completa! Usar sinais seguindo a estrutura do português quebra a clareza visual e desrespeita a sintaxe própria da Libras."
+        },
+        {
+          id: "q3",
+          etapa: "Fundamental II",
+          disciplina: "Matemática",
+          pergunta: "Ao explicar frações como 1/4 em Libras, qual recurso ajuda a tornar o conceito matematicamente claro?",
+          opcoes: [
+            "Repetir quatro vezes a letra 'F' no ar.",
+            "Representar o inteiro e suas divisões espacialmente à frente do corpo (disposição espacial e classificadores).",
+            "Soletrar por extenso todas as palavras do enunciado em datilologia."
+          ],
+          correta: 1,
+          explicacao: "A Libras aproveita o espaço tridimensional à frente do sinalizante para mostrar o todo e suas partes de modo visual e lógico."
+        },
+        {
+          id: "q4",
+          etapa: "Ensino Médio",
+          disciplina: "Cultura e Identidade Surda",
+          pergunta: "Qual é o papel das expressões faciais e corporais (expressões não-manuais) na Libras?",
+          opcoes: [
+            "São apenas enfeites teatrais sem função na língua.",
+            "Exercem função gramatical, diferenciando afirmações, perguntas, negações e intensidades.",
+            "Servem somente para substituir o alfabeto manual quando há pressa."
+          ],
+          correta: 1,
+          explicacao: "As expressões não-manuais são um dos parâmetros fundamentais da Libras e determinam tipos de frase (como interrogativas e exclamativas) e aspectos lexicais."
+        }
+      ];
+
+      const ESCOLA_INICIAL = {
+        info: {
+          nome: "Escola Estadual Modelo Paulo Freire (Exemplo)",
+          rede: "Pública Estadual",
+          uf: "Belo Horizonte / MG"
+        },
+        turmas: [
+          { id: "t1", nome: "5º Ano A", etapa: "Fundamental I", docente: "Profa. Aline Ferreira", disciplina: "Ciências", participacao: "84%" },
+          { id: "t2", nome: "7º Ano B", etapa: "Fundamental II", docente: "Prof. Rafael Mendes", disciplina: "Matemática", participacao: "76%" },
+          { id: "t3", nome: "2ª Série A", etapa: "Ensino Médio", docente: "Profa. Juliana Matos", disciplina: "História", participacao: "74%" }
+        ]
+      };
+
+      /* =========================================================
+         2. ESTADO LOCAL SEGURO (LOCALSTORAGE)
+         ========================================================= */
+      const STORAGE_KEY = "entresinais_proto_v1";
+
+      function carregarEstado() {
+        try {
+          const salvo = localStorage.getItem(STORAGE_KEY);
+          if (salvo) {
+            return JSON.parse(salvo);
+          }
+        } catch (e) {
+          // Ignora erro de storage bloqueado
+        }
+        return {
+          role: "visitante",
+          profConta: {
+            nome: "Docente Visitante (Demo)",
+            escola: "Rede Escolar Brasileira",
+            area: "Multidisciplinar"
+          },
+          planos: PLANOS_INICIAIS,
+          escola: ESCOLA_INICIAL,
+          quizIndex: 0
+        };
+      }
+
+      let state = carregarEstado();
+
+      function salvarEstado() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          // Fallback silencioso em modo privado restrito
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      /* =========================================================
+         3. TOAST & NAVEGAÇÃO ENTRE VIEWS / PAPÉIS
+         ========================================================= */
+      const toastEl = document.getElementById("toast");
+      let toastTimer = null;
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove("show"), 3200);
+      }
+
+      const views = document.querySelectorAll(".view-section");
+      const navBtns = document.querySelectorAll(".nav-btn");
+      const mainNav = document.getElementById("main-nav");
+      const navToggle = document.getElementById("nav-toggle");
+
+      function navegarPara(viewId) {
+        views.forEach((v) => v.classList.remove("active"));
+        const target = document.getElementById("view-" + viewId);
+        if (target) target.classList.add("active");
+
+        navBtns.forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.nav === viewId);
+        });
+
+        mainNav.classList.remove("open");
+        navToggle.setAttribute("aria-expanded", "false");
+        window.scrollTo({ top: 0, behavior: document.body.classList.contains("reduce-motion") ? "auto" : "smooth" });
+      }
+
+      document.addEventListener("click", (e) => {
+        const navTrigger = e.target.closest("[data-nav]");
+        if (navTrigger) {
+          navegarPara(navTrigger.dataset.nav);
+        }
+      });
+
+      navToggle.addEventListener("click", () => {
+        const aberto = mainNav.classList.toggle("open");
+        navToggle.setAttribute("aria-expanded", String(aberto));
+      });
+
+      // Troca de Perfil Demonstrável
+      const roleLabels = {
+        visitante: "Visitante",
+        professor: "Professor",
+        estudante: "Estudante",
+        gestor: "Gestor Escolar"
+      };
+      const roleDefaultView = {
+        visitante: "inicio",
+        professor: "professor",
+        estudante: "estudante",
+        gestor: "escola"
+      };
+
+      function atualizarRoleUI() {
+        document.getElementById("current-role-badge").textContent = roleLabels[state.role] || "Visitante";
+        document.querySelectorAll(".role-pill").forEach((pill) => {
+          pill.classList.toggle("active", pill.dataset.role === state.role);
+        });
+      }
+
+      document.querySelectorAll(".role-pill").forEach((pill) => {
+        pill.addEventListener("click", () => {
+          state.role = pill.dataset.role;
+          salvarEstado();
+          atualizarRoleUI();
+          navegarPara(roleDefaultView[state.role]);
+          showToast("Visualizando como: " + roleLabels[state.role]);
+        });
+      });
+
+      /* =========================================================
+         4. BARRA DE ACESSIBILIDADE
+         ========================================================= */
+      let fontScale = 1;
+      function aplicarFonte() {
+        document.documentElement.style.setProperty("--font-scale", fontScale.toFixed(2));
+      }
+      document.getElementById("btn-font-inc").addEventListener("click", () => {
+        fontScale = Math.min(1.25, fontScale + 0.08);
+        aplicarFonte();
+      });
+      document.getElementById("btn-font-dec").addEventListener("click", () => {
+        fontScale = Math.max(0.88, fontScale - 0.08);
+        aplicarFonte();
+      });
+      document.getElementById("btn-font-reset").addEventListener("click", () => {
+        fontScale = 1;
+        aplicarFonte();
+      });
+
+      const btnContrast = document.getElementById("btn-contrast");
+      btnContrast.addEventListener("click", () => {
+        const ativo = document.body.classList.toggle("high-contrast");
+        btnContrast.setAttribute("aria-pressed", String(ativo));
+      });
+
+      const btnMotion = document.getElementById("btn-motion");
+      btnMotion.addEventListener("click", () => {
+        const ativo = document.body.classList.toggle("reduce-motion");
+        btnMotion.setAttribute("aria-pressed", String(ativo));
+      });
+
+      /* =========================================================
+         5. MÓDULO B: BIBLIOTECA DE CONTEÚDOS
+         ========================================================= */
+      const bibBusca = document.getElementById("bib-busca");
+      const bibCategoria = document.getElementById("bib-categoria");
+      const bibEtapa = document.getElementById("bib-etapa");
+      const bibNivel = document.getElementById("bib-nivel");
+      const bibLista = document.getElementById("bib-lista");
+      const bibContador = document.getElementById("bib-contador");
+
+      function renderBiblioteca() {
+        const termo = bibBusca.value.trim().toLowerCase();
+        const cat = bibCategoria.value;
+        const etapa = bibEtapa.value;
+        const nivel = bibNivel.value;
+
+        const filtrados = BIBLIOTECA_INICIAL.filter((item) => {
+          const matchTexto =
+            !termo ||
+            item.titulo.toLowerCase().includes(termo) ||
+            item.contexto.toLowerCase().includes(termo) ||
+            item.disciplina.toLowerCase().includes(termo) ||
+            item.gramaticaLibras.toLowerCase().includes(termo);
+          const matchCat = !cat || item.categoria === cat;
+          const matchEtapa = !etapa || item.etapa === etapa;
+          const matchNivel = !nivel || item.nivel === nivel;
+          return matchTexto && matchCat && matchEtapa && matchNivel;
+        });
+
+        bibContador.textContent = `${filtrados.length} ${filtrados.length === 1 ? "conteúdo encontrado" : "conteúdos encontrados"}`;
+
+        if (filtrados.length === 0) {
+          bibLista.innerHTML = `<div class="card" style="grid-column: 1 / -1;"><h3>Nenhum conteúdo encontrado</h3><p>Tente ajustar os filtros ou limpar a busca por palavra-chave.</p></div>`;
+          return;
+        }
+
+        bibLista.innerHTML = filtrados.map((item) => `
+          <article class="card card-interactive">
+            <div class="badges">
+              <span class="badge badge-blue">${escapeHtml(item.categoria)}</span>
+              <span class="badge badge-green">${escapeHtml(item.etapa)}</span>
+              <span class="badge badge-yellow">${escapeHtml(item.nivel)}</span>
+            </div>
+            <h3>${escapeHtml(item.titulo)}</h3>
+            <p><strong>Disciplina:</strong> ${escapeHtml(item.disciplina)}</p>
+            <p>${escapeHtml(item.contexto)}</p>
+            <div class="ling-box">
+              <strong>Gramática da Libras:</strong> ${escapeHtml(item.gramaticaLibras.slice(0, 125))}...
+            </div>
+            <div class="hero-actions" style="margin-top: auto;">
+              <button type="button" class="btn btn-primary btn-sm" data-open-item="${item.id}">Ver completo</button>
+              <button type="button" class="btn btn-outline btn-sm" data-proj-item="${item.id}">Projetar</button>
+            </div>
+          </article>
+        `).join("");
+      }
+
+      [bibBusca, bibCategoria, bibEtapa, bibNivel].forEach((el) => {
+        el.addEventListener("input", renderBiblioteca);
+        el.addEventListener("change", renderBiblioteca);
+      });
+
+      document.getElementById("btn-reset-filtros").addEventListener("click", () => {
+        bibBusca.value = "";
+        bibCategoria.value = "";
+        bibEtapa.value = "";
+        bibNivel.value = "";
+        renderBiblioteca();
+      });
+
+      // Modal de detalhes da Biblioteca
+      const modalItem = document.getElementById("modal-item");
+      const modalFechar = document.getElementById("modal-fechar");
+
+      function abrirModalItem(itemId) {
+        const item = BIBLIOTECA_INICIAL.find((i) => i.id === itemId);
+        if (!item) return;
+
+        document.getElementById("modal-item-titulo").textContent = item.titulo;
+        document.getElementById("modal-item-badges").innerHTML = `
+          <span class="badge badge-blue">${escapeHtml(item.categoria)}</span>
+          <span class="badge badge-green">${escapeHtml(item.etapa)}</span>
+          <span class="badge badge-yellow">${escapeHtml(item.nivel)}</span>
+        `;
+        document.getElementById("modal-item-corpo").innerHTML = `
+          <p><strong>Disciplina relacionada:</strong> ${escapeHtml(item.disciplina)}</p>
+          <p><strong>Contexto de uso em aula:</strong> ${escapeHtml(item.contexto)}</p>
+          <div class="ling-box">
+            <strong>Aspectos linguísticos e gramaticais da Libras:</strong><br/>
+            ${escapeHtml(item.gramaticaLibras)}
+          </div>
+          <div>
+            <strong>Sugestão prática para o professor:</strong>
+            <p>${escapeHtml(item.praticaAula)}</p>
+          </div>
+          <div class="hero-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-proj-item="${item.id}">Projetar roteiro em tela cheia</button>
+            <button type="button" class="btn btn-green btn-sm" data-usar-em-plano="${item.id}">Usar em um Plano de Aula</button>
+          </div>
+        `;
+        modalItem.classList.add("open");
+      }
+
+      modalFechar.addEventListener("click", () => modalItem.classList.remove("open"));
+      modalItem.addEventListener("click", (e) => {
+        if (e.target === modalItem) modalItem.classList.remove("open");
+      });
+
+      /* =========================================================
+         6. MÓDULO C: ÁREA DO PROFESSOR (PLANOS, PROJEÇÃO, EXPORT)
+         ========================================================= */
+      const profTabBtns = document.querySelectorAll("[data-prof-tab]");
+      function alternarAbaProfessor(tab) {
+        profTabBtns.forEach((b) => {
+          const ativa = b.dataset.profTab === tab;
+          b.classList.toggle("active", ativa);
+          b.setAttribute("aria-selected", String(ativa));
+        });
+        document.querySelectorAll(".prof-tab-panel").forEach((p) => {
+          p.style.display = p.id === "prof-tab-" + tab ? "block" : "none";
+        });
+      }
+
+      profTabBtns.forEach((btn) => {
+        btn.addEventListener("click", () => alternarAbaProfessor(btn.dataset.profTab));
+      });
+
+      function preencherSelectRecursos() {
+        const sel = document.getElementById("plano-recurso");
+        sel.innerHTML = `<option value="">Nenhum conteúdo vinculado</option>` +
+          BIBLIOTECA_INICIAL.map((i) => `<option value="${i.id}">${escapeHtml(i.categoria)} — ${escapeHtml(i.titulo)}</option>`).join("");
+      }
+
+      function renderPlanos() {
+        const container = document.getElementById("lista-planos");
+        const statusBadge = document.getElementById("prof-status-badge");
+        statusBadge.innerHTML = `<span class="badge badge-green">Docente: ${escapeHtml(state.profConta.nome)}</span>`;
+
+        if (state.planos.length === 0) {
+          container.innerHTML = `<div class="card"><h3>Nenhum plano salvo</h3><p>Clique em "+ Novo Plano de Aula" para criar seu primeiro roteiro.</p></div>`;
+          return;
+        }
+
+        container.innerHTML = state.planos.map((p) => {
+          const rec = BIBLIOTECA_INICIAL.find((r) => r.id === p.recursoId);
+          return `
+            <article class="card">
+              <div class="badges">
+                <span class="badge badge-blue">${escapeHtml(p.disciplina)}</span>
+                <span class="badge badge-green">${escapeHtml(p.etapa)} • ${escapeHtml(p.serie)}</span>
+              </div>
+              <h3>${escapeHtml(p.titulo)}</h3>
+              <p><strong>Tema:</strong> ${escapeHtml(p.tema)}</p>
+              <p><strong>Objetivos:</strong> ${escapeHtml(p.objetivos)}</p>
+              ${rec ? `<div class="ling-box"><strong>Material da Biblioteca:</strong> ${escapeHtml(rec.titulo)}</div>` : ""}
+              <div style="white-space: pre-line; font-size: 0.88rem; background: var(--bg-light); padding: 0.75rem; border-radius: 8px; border: 1px solid var(--border);">
+                <strong>Roteiro em sala:</strong><br/>${escapeHtml(p.roteiro)}
+              </div>
+              <div class="hero-actions no-print" style="margin-top: auto;">
+                <button type="button" class="btn btn-primary btn-sm" data-proj-plano="${p.id}">Projetar</button>
+                <button type="button" class="btn btn-outline btn-sm" data-edit-plano="${p.id}">Editar</button>
+                <button type="button" class="btn btn-outline btn-sm" data-print-plano="${p.id}">Imprimir</button>
+                <button type="button" class="btn btn-outline btn-sm" data-export-plano="${p.id}">Exportar .txt</button>
+                <button type="button" class="btn btn-danger btn-sm" data-del-plano="${p.id}">Excluir</button>
+              </div>
+            </article>
+          `;
+        }).join("");
+
+        atualizarIndicadoresEscola();
+      }
+
+      document.getElementById("btn-novo-plano").addEventListener("click", () => {
+        document.getElementById("form-plano").reset();
+        document.getElementById("plano-id").value = "";
+        document.getElementById("editor-titulo-form").textContent = "Novo Plano de Aula com Libras";
+        alternarAbaProfessor("editor");
+      });
+
+      document.getElementById("btn-cancelar-plano").addEventListener("click", () => {
+        alternarAbaProfessor("planos");
+      });
+
+      document.getElementById("form-plano").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const idExistente = document.getElementById("plano-id").value;
+        const novoPlano = {
+          id: idExistente || "plano-" + Date.now(),
+          titulo: document.getElementById("plano-titulo").value.trim(),
+          disciplina: document.getElementById("plano-disciplina").value,
+          etapa: document.getElementById("plano-etapa").value,
+          serie: document.getElementById("plano-serie").value.trim(),
+          tema: document.getElementById("plano-tema").value.trim(),
+          objetivos: document.getElementById("plano-objetivos").value.trim(),
+          roteiro: document.getElementById("plano-roteiro").value.trim(),
+          recursoId: document.getElementById("plano-recurso").value,
+          criadoEm: new Date().toLocaleDateString("pt-BR")
+        };
+
+        if (idExistente) {
+          state.planos = state.planos.map((p) => (p.id === idExistente ? novoPlano : p));
+          showToast("Plano de aula atualizado localmente!");
+        } else {
+          state.planos.unshift(novoPlano);
+          showToast("Plano de aula salvo localmente!");
+        }
+
+        salvarEstado();
+        renderPlanos();
+        renderAtividadesEstudante();
+        alternarAbaProfessor("planos");
+      });
+
+      // Conta docente local
+      function carregarFormProfConta() {
+        document.getElementById("prof-nome").value = state.profConta.nome || "";
+        document.getElementById("prof-escola").value = state.profConta.escola || "";
+        document.getElementById("prof-area").value = state.profConta.area || "";
+      }
+
+      document.getElementById("form-prof-conta").addEventListener("submit", (e) => {
+        e.preventDefault();
+        state.profConta = {
+          nome: document.getElementById("prof-nome").value.trim() || "Docente (Demo)",
+          escola: document.getElementById("prof-escola").value.trim() || "Rede Escolar",
+          area: document.getElementById("prof-area").value.trim() || "Geral"
+        };
+        salvarEstado();
+        renderPlanos();
+        showToast("Perfil docente salvo apenas no navegador.");
+      });
+
+      // Exportar plano para TXT
+      function exportarPlanoTxt(planoId) {
+        const p = state.planos.find((x) => x.id === planoId);
+        if (!p) return;
+        const rec = BIBLIOTECA_INICIAL.find((r) => r.id === p.recursoId);
+        const conteudo = [
+          "ENTRESINAIS — PLANO DE AULA INCLUSIVO (LIBRAS NAS DISCIPLINAS)",
+          "================================================================",
+          `Título: ${p.titulo}`,
+          `Docente: ${state.profConta.nome} | Instituição: ${state.profConta.escola}`,
+          `Disciplina: ${p.disciplina} | Etapa: ${p.etapa} (${p.serie})`,
+          `Tema: ${p.tema}`,
+          "",
+          "OBJETIVOS PEDAGÓGICOS E LINGUÍSTICOS:",
+          p.objetivos,
+          "",
+          "ROTEIRO EM SALA DE AULA:",
+          p.roteiro,
+          "",
+          rec ? `MATERIAL DA BIBLIOTECA VINCULADO:\n${rec.titulo}\nGramática da Libras: ${rec.gramaticaLibras}` : ""
+        ].join("\n");
+
+        const blob = new Blob([conteudo], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `plano-entresinais-${p.disciplina.toLowerCase()}.txt`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast("Plano exportado em arquivo .txt!");
+      }
+
+      /* =========================================================
+         7. MODO PROJEÇÃO EM TELA CHEIA
+         ========================================================= */
+      const projOverlay = document.getElementById("projection-overlay");
+      const projTitulo = document.getElementById("proj-titulo");
+      const projConteudo = document.getElementById("proj-conteudo");
+      const projMeta = document.getElementById("proj-meta");
+      const projStepInfo = document.getElementById("proj-step-info");
+
+      let projSlides = [];
+      let projIndex = 0;
+
+      function abrirProjecao(titulo, meta, slides) {
+        projTitulo.textContent = titulo;
+        projMeta.textContent = meta;
+        projSlides = slides;
+        projIndex = 0;
+        renderSlideProjecao();
+        projOverlay.classList.add("open");
+      }
+
+      function renderSlideProjecao() {
+        const slide = projSlides[projIndex] || "";
+        projConteudo.innerHTML = `<p style="white-space: pre-line;">${escapeHtml(slide)}</p>`;
+        projStepInfo.textContent = `Tela ${projIndex + 1} de ${projSlides.length}`;
+        document.getElementById("proj-prev").disabled = projIndex === 0;
+        document.getElementById("proj-next").disabled = projIndex === projSlides.length - 1;
+      }
+
+      document.getElementById("proj-prev").addEventListener("click", () => {
+        if (projIndex > 0) { projIndex--; renderSlideProjecao(); }
+      });
+      document.getElementById("proj-next").addEventListener("click", () => {
+        if (projIndex < projSlides.length - 1) { projIndex++; renderSlideProjecao(); }
+      });
+
+      function fecharProjecao() {
+        projOverlay.classList.remove("open");
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+      }
+
+      document.getElementById("btn-fechar-proj").addEventListener("click", fecharProjecao);
+      document.getElementById("btn-fullscreen-native").addEventListener("click", () => {
+        if (!document.fullscreenElement && projOverlay.requestFullscreen) {
+          projOverlay.requestFullscreen().catch(() => {
+            showToast("Modo projeção ampliado ativo.");
+          });
+        } else if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (!projOverlay.classList.contains("open")) return;
+        if (e.key === "Escape") fecharProjecao();
+        if (e.key === "ArrowRight" && projIndex < projSlides.length - 1) { projIndex++; renderSlideProjecao(); }
+        if (e.key === "ArrowLeft" && projIndex > 0) { projIndex--; renderSlideProjecao(); }
+      });
+
+      /* =========================================================
+         8. DELEGAÇÃO DE EVENTOS PARA ITENS DINÂMICOS
+         ========================================================= */
+      document.addEventListener("click", (e) => {
+        const openBtn = e.target.closest("[data-open-item]");
+        if (openBtn) {
+          abrirModalItem(openBtn.dataset.openItem);
+          return;
+        }
+
+        const projItemBtn = e.target.closest("[data-proj-item]");
+        if (projItemBtn) {
+          const item = BIBLIOTECA_INICIAL.find((i) => i.id === projItemBtn.dataset.projItem);
+          if (item) {
+            modalItem.classList.remove("open");
+            abrirProjecao(
+              item.titulo,
+              `${item.disciplina} • ${item.etapa}`,
+              [
+                `Contexto em sala:\n${item.contexto}`,
+                `Gramática da Libras (sem português sinalizado):\n${item.gramaticaLibras}`,
+                ...item.roteiroProjecao
+              ]
+            );
+          }
+          return;
+        }
+
+        const usarEmPlanoBtn = e.target.closest("[data-usar-em-plano]");
+        if (usarEmPlanoBtn) {
+          const item = BIBLIOTECA_INICIAL.find((i) => i.id === usarEmPlanoBtn.dataset.usarEmPlano);
+          if (item) {
+            modalItem.classList.remove("open");
+            navegarPara("professor");
+            alternarAbaProfessor("editor");
+            document.getElementById("plano-id").value = "";
+            document.getElementById("plano-titulo").value = "Aula: " + item.titulo;
+            document.getElementById("plano-etapa").value = item.etapa;
+            document.getElementById("plano-tema").value = item.contexto;
+            document.getElementById("plano-roteiro").value = item.roteiroProjecao.join("\n");
+            document.getElementById("plano-recurso").value = item.id;
+            showToast("Conteúdo carregado no editor de plano!");
+          }
+          return;
+        }
+
+        const projPlanoBtn = e.target.closest("[data-proj-plano]");
+        if (projPlanoBtn) {
+          const p = state.planos.find((x) => x.id === projPlanoBtn.dataset.projPlano);
+          if (p) {
+            const etapas = p.roteiro.split("\n").filter((l) => l.trim().length > 0);
+            abrirProjecao(
+              p.titulo,
+              `${p.disciplina} • ${p.etapa} (${p.serie})`,
+              [
+                `Tema da aula:\n${p.tema}\n\nObjetivos:\n${p.objetivos}`,
+                ...etapas
+              ]
+            );
+          }
+          return;
+        }
+
+        const editPlanoBtn = e.target.closest("[data-edit-plano]");
+        if (editPlanoBtn) {
+          const p = state.planos.find((x) => x.id === editPlanoBtn.dataset.editPlano);
+          if (p) {
+            document.getElementById("plano-id").value = p.id;
+            document.getElementById("editor-titulo-form").textContent = "Editar Plano de Aula";
+            document.getElementById("plano-titulo").value = p.titulo;
+            document.getElementById("plano-disciplina").value = p.disciplina;
+            document.getElementById("plano-etapa").value = p.etapa;
+            document.getElementById("plano-serie").value = p.serie;
+            document.getElementById("plano-tema").value = p.tema;
+            document.getElementById("plano-objetivos").value = p.objetivos;
+            document.getElementById("plano-roteiro").value = p.roteiro;
+            document.getElementById("plano-recurso").value = p.recursoId || "";
+            alternarAbaProfessor("editor");
+          }
+          return;
+        }
+
+        const printPlanoBtn = e.target.closest("[data-print-plano]");
+        if (printPlanoBtn) {
+          window.print();
+          return;
+        }
+
+        const exportPlanoBtn = e.target.closest("[data-export-plano]");
+        if (exportPlanoBtn) {
+          exportarPlanoTxt(exportPlanoBtn.dataset.exportPlano);
+          return;
+        }
+
+        const delPlanoBtn = e.target.closest("[data-del-plano]");
+        if (delPlanoBtn) {
+          state.planos = state.planos.filter((p) => p.id !== delPlanoBtn.dataset.delPlano);
+          salvarEstado();
+          renderPlanos();
+          renderAtividadesEstudante();
+          showToast("Plano removido.");
+          return;
+        }
+
+        const delTurmaBtn = e.target.closest("[data-del-turma]");
+        if (delTurmaBtn) {
+          state.escola.turmas = state.escola.turmas.filter((t) => t.id !== delTurmaBtn.dataset.delTurma);
+          salvarEstado();
+          renderEscola();
+          showToast("Turma removida da visualização local.");
+        }
+      });
+
+      /* =========================================================
+         9. MÓDULO D: ESPAÇO DO ESTUDANTE E QUIZ INTERATIVO
+         ========================================================= */
+      const estEtapaSelect = document.getElementById("est-etapa");
+
+      function renderAtividadesEstudante() {
+        const etapaFiltro = estEtapaSelect.value;
+        const atribuicoes = state.planos.filter((p) => !etapaFiltro || p.etapa === etapaFiltro);
+        const box = document.getElementById("est-atribuidas");
+
+        if (atribuicoes.length === 0) {
+          box.innerHTML = `<p>Nenhuma atividade atribuída para esta etapa no momento. Experimente o Quiz ao lado!</p>`;
+          return;
+        }
+
+        box.innerHTML = atribuicoes.map((a) => `
+          <div style="border: 1px solid var(--border); border-radius: 8px; padding: 0.9rem; background: var(--bg-light);">
+            <div class="badges" style="margin-bottom: 0.4rem;">
+              <span class="badge badge-blue">${escapeHtml(a.disciplina)}</span>
+              <span class="badge badge-green">${escapeHtml(a.etapa)}</span>
+            </div>
+            <strong>${escapeHtml(a.titulo)}</strong>
+            <p style="margin: 0.3rem 0 0.6rem;">${escapeHtml(a.tema)}</p>
+            <button type="button" class="btn btn-outline btn-sm" data-proj-plano="${a.id}">Abrir guia visual da atividade</button>
+          </div>
+        `).join("");
+      }
+
+      estEtapaSelect.addEventListener("change", () => {
+        renderAtividadesEstudante();
+        renderQuiz();
+      });
+
+      function renderQuiz() {
+        const etapaFiltro = estEtapaSelect.value;
+        const lista = QUIZZES.filter((q) => !etapaFiltro || q.etapa === etapaFiltro);
+        const container = document.getElementById("quiz-container");
+        const progresso = document.getElementById("quiz-progresso");
+
+        if (lista.length === 0) {
+          progresso.textContent = "";
+          container.innerHTML = `<p>Sem questões cadastradas para este filtro.</p>`;
+          return;
+        }
+
+        if (state.quizIndex >= lista.length) state.quizIndex = 0;
+        const q = lista[state.quizIndex];
+
+        progresso.textContent = `Questão ${state.quizIndex + 1} de ${lista.length} • ${q.disciplina} (${q.etapa})`;
+        container.innerHTML = `
+          <p style="font-weight: 700; color: var(--text); margin-bottom: 0.8rem;">${escapeHtml(q.pergunta)}</p>
+          <div class="grid" id="quiz-opcoes">
+            ${q.opcoes.map((op, idx) => `
+              <button type="button" class="quiz-option" data-quiz-opt="${idx}">${escapeHtml(op)}</button>
+            `).join("")}
+          </div>
+          <div id="quiz-feedback" style="margin-top: 0.9rem;"></div>
+          <div style="margin-top: 0.85rem; display: flex; justify-content: flex-end;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-prox-quiz">Próxima questão →</button>
+          </div>
+        `;
+
+        container.querySelectorAll("[data-quiz-opt]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const escolhida = Number(btn.dataset.quizOpt);
+            const allBtns = container.querySelectorAll("[data-quiz-opt]");
+            allBtns.forEach((b, i) => {
+              b.disabled = true;
+              if (i === q.correta) b.classList.add("correct");
+              else if (i === escolhida) b.classList.add("incorrect");
+            });
+
+            const acertou = escolhida === q.correta;
+            document.getElementById("quiz-feedback").innerHTML = `
+              <div class="ling-box">
+                <strong>${acertou ? "Excelente reflexão!" : "Vamos revisar juntos:"}</strong><br/>
+                ${escapeHtml(q.explicacao)}
+              </div>
+            `;
+          });
+        });
+
+        document.getElementById("btn-prox-quiz").addEventListener("click", () => {
+          state.quizIndex = (state.quizIndex + 1) % lista.length;
+          salvarEstado();
+          renderQuiz();
+        });
+      }
+
+      /* =========================================================
+         10. MÓDULO E: ESPAÇO DA ESCOLA / GESTOR
+         ========================================================= */
+      function atualizarIndicadoresEscola() {
+        const turmas = state.escola.turmas;
+        const docentesUnicos = new Set(turmas.map((t) => t.docente.trim().toLowerCase()));
+        document.getElementById("kpi-turmas").textContent = turmas.length;
+        document.getElementById("kpi-docentes").textContent = docentesUnicos.size;
+        document.getElementById("kpi-planos").textContent = state.planos.length;
+
+        const media = turmas.length
+          ? Math.round(turmas.reduce((acc, t) => acc + parseInt(t.participacao, 10), 0) / turmas.length)
+          : 0;
+        document.getElementById("kpi-participacao").textContent = media + "%";
+      }
+
+      function renderEscola() {
+        document.getElementById("esc-nome").value = state.escola.info.nome;
+        document.getElementById("esc-rede").value = state.escola.info.rede;
+        document.getElementById("esc-uf").value = state.escola.info.uf;
+
+        const tbody = document.getElementById("tabela-turmas");
+        tbody.innerHTML = state.escola.turmas.map((t) => `
+          <tr>
+            <td><strong>${escapeHtml(t.nome)}</strong></td>
+            <td>${escapeHtml(t.etapa)}</td>
+            <td>${escapeHtml(t.docente)}</td>
+            <td>${escapeHtml(t.disciplina)}</td>
+            <td><span class="badge badge-green">${escapeHtml(t.participacao)}</span></td>
+            <td><button type="button" class="btn btn-danger btn-sm" data-del-turma="${t.id}">Remover</button></td>
+          </tr>
+        `).join("");
+
+        atualizarIndicadoresEscola();
+      }
+
+      document.getElementById("form-escola-info").addEventListener("submit", (e) => {
+        e.preventDefault();
+        state.escola.info = {
+          nome: document.getElementById("esc-nome").value.trim(),
+          rede: document.getElementById("esc-rede").value,
+          uf: document.getElementById("esc-uf").value.trim()
+        };
+        salvarEstado();
+        showToast("Informações da instituição atualizadas localmente.");
+      });
+
+      document.getElementById("form-turma").addEventListener("submit", (e) => {
+        e.preventDefault();
+        state.escola.turmas.push({
+          id: "t-" + Date.now(),
+          nome: document.getElementById("turma-nome").value.trim(),
+          etapa: document.getElementById("turma-etapa").value,
+          docente: document.getElementById("turma-docente").value.trim(),
+          disciplina: document.getElementById("turma-disciplina").value.trim(),
+          participacao: "75%"
+        });
+        e.target.reset();
+        salvarEstado();
+        renderEscola();
+        showToast("Turma adicionada à demonstração local.");
+      });
+
+      /* =========================================================
+         11. RESET DE DEMONSTRAÇÃO E INICIALIZAÇÃO
+         ========================================================= */
+      document.getElementById("btn-reset-demo").addEventListener("click", () => {
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+        state = carregarEstado();
+        atualizarRoleUI();
+        carregarFormProfConta();
+        renderBiblioteca();
+        renderPlanos();
+        renderAtividadesEstudante();
+        renderQuiz();
+        renderEscola();
+        showToast("Dados iniciais do protótipo restaurados!");
+      });
+
+      // Inicialização
+      atualizarRoleUI();
+      preencherSelectRecursos();
+      carregarFormProfConta();
+      renderBiblioteca();
+      renderPlanos();
+      renderAtividadesEstudante();
+      renderQuiz();
+      renderEscola();
+    })();
+  </script>
+</body>
+</html>
+```
+use-bootstrap-dialog.js.org
+
+

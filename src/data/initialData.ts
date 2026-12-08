@@ -1,0 +1,796 @@
+import type {
+  AppState,
+  LessonPlan,
+  LibraryItem,
+  QuizQuestion,
+  SchoolState,
+  SignPracticeItem,
+} from '../types/entresinais';
+
+export const BIBLIOTECA_INICIAL: LibraryItem[] = [
+  {
+    id: 'lib-1',
+    titulo: 'Cumprimentos e turnos de conversa na chegada à escola',
+    categoria: 'Saudações',
+    disciplina: 'Comunicação e Convivência',
+    etapa: 'Fundamental I',
+    nivel: 'Introdutório',
+    contexto:
+      'Acolhida na entrada da escola ou início da aula, estabelecendo contato visual antes de iniciar a sinalização.',
+    gramaticaLibras:
+      'Na Libras, iniciar conversa exige atenção visual (tocar levemente no ombro, acenar no campo visual ou piscar a luz em sala). Saudações como BOM-DIA ou BOA-TARDE unem configuração de mão e expressão facial acolhedora, sem depender de preposições do português.',
+    praticaAula:
+      'Organizar um círculo visual de 5 minutos no início da semana para que todos cumprimentem colegas com contato visual e expressões não-manuais adequadas.',
+    roteiroProjecao: [
+      '1. Antes de sinalizar, estabeleça contato visual com o interlocutor.',
+      '2. Pratique a diferença entre BOM-DIA / BOA-TARDE / BOA-NOITE observando ponto de articulação e movimento.',
+      '3. Pergunte TUDO-BEM? usando elevação de sobrancelhas (marcação não-manual interrogativa).',
+    ],
+    videos: [
+      {
+        id: 'R5ey_vJOrm0',
+        titulo: 'Saudações e Cumprimentos em Libras',
+        canal: 'EducaRecife',
+        url: 'https://www.youtube.com/watch?v=R5ey_vJOrm0',
+        dicaAplicacao:
+          'Assista aos primeiros 2 minutos antes da aula para observar as expressões faciais de cortesia e repita junto com a turma no acolhimento inicial.',
+      },
+      {
+        id: 't4h8M9FX0YA',
+        titulo: 'Aprenda Cumprimentos Mais Usados em Libras + Atividade Prática',
+        canal: 'Neto Libras',
+        url: 'https://www.youtube.com/watch?v=t4h8M9FX0YA',
+        dicaAplicacao:
+          'Use o trecho de atividade prática em frase para que professores iniciantes conduzam uma rodada em duplas.',
+      },
+    ],
+  },
+  {
+    id: 'lib-2',
+    titulo: 'Apresentação pessoal, nome em datilologia e sinal pessoal',
+    categoria: 'Apresentações',
+    disciplina: 'Português / Acolhimento',
+    etapa: 'Fundamental II',
+    nivel: 'Introdutório',
+    contexto:
+      'Apresentação entre estudantes e professores em início de semestre ou recepção de novos colegas.',
+    gramaticaLibras:
+      "Em Libras, o 'sinal pessoal' identifica o sujeito na comunidade surda (batizado por pessoas surdas) a partir de características físicas ou traços marcantes. O nome próprio é soletrado em datilologia apenas na primeira apresentação. A estrutura típica é MEU NOME [datilologia] / MEU SINAL [sinal], sem uso de verbo de ligação 'ser'.",
+    praticaAula:
+      'Discutir o respeito cultural ao sinal pessoal (explicar por que não se cria o próprio sinal isoladamente) e praticar a datilologia pausada e legível na altura do ombro.',
+    roteiroProjecao: [
+      '1. Datilologia: mantenha a mão firme na altura do ombro, sem pular a cada letra.',
+      '2. Estrutura em Libras: EU NOME [soletração] / VOCÊ NOME QUAL? (expressão interrogativa no final).',
+      '3. Roda de debate: qual a importância do sinal pessoal na identidade surda?',
+    ],
+    videos: [
+      {
+        id: 'nSuysTxvGJA',
+        titulo: '01 - Abecedário — Aula de Libras TV INES',
+        canal: 'TV INES',
+        url: 'https://www.youtube.com/watch?v=nSuysTxvGJA',
+        dicaAplicacao:
+          'Pause a cada grupo de 5 letras para que a turma observe a posição exata dos dedos e pratique a soletração do próprio nome.',
+      },
+      {
+        id: '_j-gkWhJs7w',
+        titulo: 'Curso Básico de Libras — INES',
+        canal: 'INES / Acervo Educacional',
+        url: 'https://www.youtube.com/watch?v=_j-gkWhJs7w',
+        dicaAplicacao:
+          'Material de apoio completo para o docente revisar posturas e ritmo de apresentação antes de mediar a dinâmica em sala.',
+      },
+    ],
+  },
+  {
+    id: 'lib-3',
+    titulo: 'Orientação e combinados no ambiente escolar',
+    categoria: 'Ambiente Escolar',
+    disciplina: 'Convivência / Todas as disciplinas',
+    etapa: 'Fundamental I',
+    nivel: 'Introdutório',
+    contexto:
+      'Localização de biblioteca, secretaria, laboratório, refeitório e combinados visuais de sala de aula.',
+    gramaticaLibras:
+      'Usa fortemente o espaço real ou sub-rogado: aponta-se ou direciona-se o movimento para o lado onde o espaço realmente está na escola (referenciação espacial), combinando substantivos compostos (ex.: SALA + LIVRO para biblioteca).',
+    praticaAula:
+      'Criar com a turma um mapa visual bilíngue da escola (Português + referência de sinais e direções espaciais).',
+    roteiroProjecao: [
+      '1. Identifique espaços essenciais: SALA-DE-AULA, BIBLIOTECA, REFEITÓRIO, BANHEIRO.',
+      '2. Use a direcionalidade espacial para indicar perto, longe e à direita ou esquerda.',
+      '3. Desafio em duplas: guiar um colega até um setor da escola usando apenas referências visuais.',
+    ],
+    videos: [
+      {
+        id: 'Y_SiGWPqH9o',
+        titulo: 'A Vida em Libras — Educação I',
+        canal: 'TV INES',
+        url: 'https://www.youtube.com/watch?v=Y_SiGWPqH9o',
+        dicaAplicacao:
+          'Exiba o episódio em sala para apresentar os sinais dos espaços e objetos escolares, pausando para apontar a direção real de cada ambiente na sua escola.',
+      },
+    ],
+  },
+  {
+    id: 'lib-4',
+    titulo: 'Gêneros textuais, leitura visual e contraste sintático',
+    categoria: 'Português',
+    disciplina: 'Português',
+    etapa: 'Ensino Médio',
+    nivel: 'Aprofundamento',
+    contexto:
+      'Análise de textos narrativos e argumentativos para compreender que Libras (L1 de muitos surdos) e Português escrito (L2) têm ordens sintáticas distintas.',
+    gramaticaLibras:
+      'Enquanto o Português segue predominantemente a ordem SVO (Sujeito-Verbo-Objeto) com conectivos e flexões verbais por sufixo, a Libras utiliza com frequência topicalização (Tópico-Comentário), verbos direcionais que concordam no espaço e negação marcada por movimento de cabeça simultâneo.',
+    praticaAula:
+      'Comparar uma notícia curta em português escrito com a organização tópica em Libras (Tempo/Lugar -> Sujeito/Tópico -> Ação/Comentário), evitando o decalque palavra por palavra.',
+    roteiroProjecao: [
+      '1. Leia o parágrafo base da notícia em Português.',
+      '2. Identifique: ONDE? QUANDO? QUEM? O QUE FEZ?',
+      '3. Reorganize a cena no espaço visual antes de sinalizar (Tópico primeiro, Comentário depois).',
+    ],
+    videos: [
+      {
+        id: 'GLsORSmyqiY',
+        titulo: 'A Vida em Libras — Gramática I',
+        canal: 'TV INES',
+        url: 'https://www.youtube.com/watch?v=GLsORSmyqiY',
+        dicaAplicacao:
+          'Ideal para docentes de Língua Portuguesa que ainda não dominam Libras: o vídeo explica com exemplos visuais a estrutura gramatical sem tradução literal.',
+      },
+      {
+        id: 'ZDKIGpKWhQQ',
+        titulo: 'A Vida em Libras — Gramática II',
+        canal: 'TV INES',
+        url: 'https://www.youtube.com/watch?v=ZDKIGpKWhQQ',
+        dicaAplicacao:
+          'Complemente a aula comparando como a construção de frases muda entre Português escrito e Libras.',
+      },
+    ],
+  },
+  {
+    id: 'lib-5',
+    titulo: 'Frações, proporções e uso espacial das mãos',
+    categoria: 'Matemática',
+    disciplina: 'Matemática',
+    etapa: 'Fundamental II',
+    nivel: 'Intermediário',
+    contexto:
+      'Explicação de parte/todo, numerador/denominador e comparação de quantidades em problemas do cotidiano.',
+    gramaticaLibras:
+      "Em vez de sinalizar números isolados com a palavra 'sobre', utilizam-se a disposição vertical/espacial das duas mãos (mão de apoio indicando o todo e mão dominante indicando as partes) e classificadores de divisão de área (círculo ou barra dividida no espaço).",
+    praticaAula:
+      'Resolver problemas de divisão de alimentos ou tempo usando o espaço neutro à frente do corpo para representar o inteiro e suas partições.',
+    roteiroProjecao: [
+      '1. Represente o inteiro (barra ou círculo) no espaço à sua frente.',
+      '2. Divida visualmente em partes iguais (denominador) e destaque as partes tomadas (numerador).',
+      '3. Compare 1/2 e 1/4 visualmente no espaço antes de registrar no caderno.',
+    ],
+    videos: [
+      {
+        id: 'UPp4JeiDJls',
+        titulo: 'Fração — Ideias iniciais em Libras (Legendado)',
+        canal: 'MathLibras — UFPel',
+        url: 'https://www.youtube.com/watch?v=UPp4JeiDJls',
+        dicaAplicacao:
+          'Videoaula bilíngue com legenda em português e apoio visual de figuras divididas; ótima para o professor projetar e pausar durante a resolução de exercícios.',
+      },
+      {
+        id: '8_cnbg_SUwE',
+        titulo: 'A Vida em Libras — Matemática',
+        canal: 'TV INES',
+        url: 'https://www.youtube.com/watch?v=8_cnbg_SUwE',
+        dicaAplicacao:
+          'Ajuda o docente a familiarizar-se com sinais das operações matemáticas básicas no cotidiano escolar.',
+      },
+    ],
+  },
+  {
+    id: 'lib-6',
+    titulo: 'Célula, ecossistemas e processos em Ciências',
+    categoria: 'Ciências',
+    disciplina: 'Ciências',
+    etapa: 'Fundamental II',
+    nivel: 'Intermediário',
+    contexto: 'Aula de Biologia/Ciências sobre funcionamento celular ou cadeia alimentar.',
+    gramaticaLibras:
+      'Classificadores descritivos permitem mostrar membrana, núcleo e entrada/saída de substâncias simultaneamente — recurso altamente icônico e conceitual da Libras que facilita o raciocínio científico sem depender de tradução literal.',
+    praticaAula:
+      'Construir modelos visuais com as mãos representando o transporte pela membrana celular e associar ao termo científico escrito no quadro.',
+    roteiroProjecao: [
+      '1. Observe a imagem da célula e destaque três estruturas: membrana, citoplasma e núcleo.',
+      '2. Use classificadores espaciais para representar envolver, entrar e proteger.',
+      '3. Conecte a explicação visual ao registro escrito dos conceitos.',
+    ],
+    videos: [
+      {
+        id: 'lEXb5bva3eg',
+        titulo: 'Biologia — Célula Animal em Libras',
+        canal: 'IFSC Câmpus Palhoça Bilíngue',
+        url: 'https://www.youtube.com/watch?v=lEXb5bva3eg',
+        dicaAplicacao:
+          'Use este vídeo bilíngue do IFSC como guia visual em sala: ele apresenta as organelas com sinalização clara e esquemas gráficos.',
+      },
+      {
+        id: '1wAJXgetOzw',
+        titulo: 'Em Libras — Biologia: Núcleo e Divisão Celular',
+        canal: 'Pré-Vestibular Social Cecierj',
+        url: 'https://www.youtube.com/watch?v=1wAJXgetOzw',
+        dicaAplicacao:
+          'Excelente aprofundamento para turmas do 9º ano e Ensino Médio, facilitando a introdução ao vocabulário científico.',
+      },
+    ],
+  },
+  {
+    id: 'lib-7',
+    titulo: 'Linha do tempo, cidadania e marcos históricos',
+    categoria: 'História',
+    disciplina: 'História',
+    etapa: 'Ensino Médio',
+    nivel: 'Intermediário',
+    contexto:
+      'Estudo de movimentos sociais, conquistas de direitos no Brasil e a história da educação de surdos (como o Congresso de Milão de 1880 e a Lei da Libras de 2002).',
+    gramaticaLibras:
+      'A marcação temporal em Libras usa a linha imaginária do tempo em relação ao corpo: passado atrás do ombro, presente próximo ao corpo, futuro à frente. Advérbios de tempo costumam aparecer no início da sentença para situar todo o discurso.',
+    praticaAula:
+      'Inserir os marcos da comunidade surda na linha do tempo da cidadania brasileira, praticando a marcação temporal no início das frases.',
+    roteiroProjecao: [
+      '1. Linha do tempo corporal: PASSADO (atrás), AGORA (centro), FUTURO (à frente).',
+      '2. Marco: 1857 (Fundação do INES) -> 1880 (Congresso de Milão) -> 2002 (Lei 10.436).',
+      '3. Debate: por que o reconhecimento linguístico é uma pauta de direitos humanos?',
+    ],
+    videos: [
+      {
+        id: 'kcVHHBQh7hM',
+        titulo: 'A Vida em Libras — História do Surdo',
+        canal: 'TV INES',
+        url: 'https://www.youtube.com/watch?v=kcVHHBQh7hM',
+        dicaAplicacao:
+          'Exiba em sala com legendas ativadas para contextualizar a história do INES e da educação de surdos antes do debate sobre cidadania.',
+      },
+    ],
+  },
+  {
+    id: 'lib-8',
+    titulo: 'Regiões do Brasil, relevo e variação linguística na Libras',
+    categoria: 'Geografia',
+    disciplina: 'Geografia',
+    etapa: 'Fundamental II',
+    nivel: 'Intermediário',
+    contexto:
+      'Estudo das regiões brasileiras articulado à diversidade regional da própria Libras.',
+    gramaticaLibras:
+      'Assim como o português possui sotaques e regionalismos, a Libras apresenta variação lexical entre estados (ex.: sinais diferentes para cores, alimentos ou meses em SP, RJ, PE, RS, PA), mantendo sua unidade gramatical.',
+    praticaAula:
+      'Relacionar o mapa das cinco macrorregiões do Brasil à valorização das variações regionais da Libras, combatendo preconceitos linguísticos.',
+    roteiroProjecao: [
+      '1. Localize no mapa as cinco regiões do Brasil usando pontos de referência espaciais.',
+      '2. Entenda o conceito de variação regional: diferente não significa errado.',
+      '3. Pesquise sinais locais da sua cidade ou estado com professores e intérpretes da rede.',
+    ],
+    videos: [
+      {
+        id: 'a4kRR5QowuQ',
+        titulo: 'Aula de Geografia — Território Brasileiro e suas Regiões (Libras/Português)',
+        canal: 'Aldemir e Roseane Lima',
+        url: 'https://www.youtube.com/watch?v=a4kRR5QowuQ',
+        dicaAplicacao:
+          'Assista previamente para visualizar como os pontos cardeais e as macrorregiões são situados no espaço em frente ao corpo.',
+      },
+    ],
+  },
+  {
+    id: 'lib-9',
+    titulo: 'Cultura Surda, Arte Visual e Pedagogia Surda',
+    categoria: 'Cultura e Identidade Surda',
+    disciplina: 'Artes / Filosofia / Sociologia',
+    etapa: 'Ensino Médio',
+    nivel: 'Aprofundamento',
+    contexto:
+      'Compreensão da surdez sob a perspectiva socioantropológica (diferença cultural e linguística) em oposição ao modelo clínico-patológico.',
+    gramaticaLibras:
+      'A literatura e poesia em Libras exploram ritmo visual, simetria das mãos, configuração de mão recorrente (como poesia com uma única configuração) e expressões faciais poéticas — impossíveis de reproduzir em português sinalizado.',
+    praticaAula:
+      "Analisar o conceito de 'experiência visual' e propor que estudantes observem como a comunicação visual transforma a convivência escolar.",
+    roteiroProjecao: [
+      '1. Diferença entre visão clínico-patológica (foco na falta) e socioantropológica (identidade e língua).',
+      '2. O que é experiência visual na cultura surda?',
+      '3. Proposta em grupo: tornar um evento da escola 100% acessível visualmente.',
+    ],
+    videos: [
+      {
+        id: 'jyTobbA52qA',
+        titulo: 'Poesia em Libras — Comunicação e Comunidade Surda',
+        canal: 'Hand Talk',
+        url: 'https://www.youtube.com/watch?v=jyTobbA52qA',
+        dicaAplicacao:
+          'Mesmo sem fluência em Libras, projete a poesia visual para que os estudantes percebam o ritmo corporal, simetria e expressividade artística da língua.',
+      },
+      {
+        id: 'RnjF9VEy7jw',
+        titulo: 'A Vida em Libras — Literatura Brasileira',
+        canal: 'TV INES',
+        url: 'https://www.youtube.com/watch?v=RnjF9VEy7jw',
+        dicaAplicacao:
+          'Útil para articular literatura, artes visuais e acessibilidade cultural no Ensino Médio.',
+      },
+    ],
+  },
+];
+
+export const PLANOS_INICIAIS: LessonPlan[] = [
+  {
+    id: 'plano-1',
+    titulo: 'A Célula como Sistema Visual',
+    disciplina: 'Ciências',
+    etapa: 'Fundamental II',
+    serie: '7º ano',
+    tema: 'Organização celular e comunicação científica em Libras',
+    objetivos:
+      'Compreender as partes básicas da célula (membrana, citoplasma e núcleo) utilizando classificadores espaciais da Libras para representar funções celulares, evitando tradução literal.',
+    roteiro:
+      'Etapa 1 (10 min): Apresentação visual do esquema celular e exibição do vídeo do IFSC no projetor.\nEtapa 2 (15 min): Demonstração de classificadores de fronteira (membrana) e fluxo de substâncias.\nEtapa 3 (15 min): Duplas explicam a função de uma organela sem usar oralidade, explorando o espaço de sinalização.\nEtapa 4 (10 min): Síntese escrita no caderno conectando os conceitos.',
+    recursoId: 'lib-6',
+    criadoEm: 'Exemplo do sistema',
+  },
+  {
+    id: 'plano-2',
+    titulo: 'Cidadania e Marcos da Comunidade Surda no Brasil',
+    disciplina: 'História',
+    etapa: 'Ensino Médio',
+    serie: '2ª série',
+    tema: 'Direitos linguísticos, Lei nº 10.436/2002 e linha do tempo espacial',
+    objetivos:
+      'Analisar a trajetória histórica da educação de surdos no Brasil e praticar a marcação temporal no início da sentença em Libras.',
+    roteiro:
+      'Etapa 1 (10 min): Situar passado, presente e futuro no eixo temporal corporal.\nEtapa 2 (20 min): Exibição comentada do vídeo "História do Surdo" (TV INES) e leitura dos marcos (1857 INES, 1880 Congresso de Milão, 2002 Lei da Libras).\nEtapa 3 (20 min): Roda de discussão sobre acessibilidade linguística na própria escola.',
+    recursoId: 'lib-7',
+    criadoEm: 'Exemplo do sistema',
+  },
+];
+
+export const QUIZZES: QuizQuestion[] = [
+  {
+    id: 'q1',
+    recursoId: 'lib-1',
+    atividadeTitulo: BIBLIOTECA_INICIAL[0].titulo,
+    etapa: 'Fundamental I',
+    disciplina: 'Saudações',
+    contextoVideo:
+      'No vídeo "Saudações e Cumprimentos em Libras" (EducaRecife), observe como o contato visual e a expressão facial acompanham cada cumprimento escolar.',
+    pergunta:
+      'Ao chegar à escola e iniciar uma conversa em Libras com um colega surdo que está olhando para o caderno, qual combinação de atitude e sinalização é adequada para cumprimentá-lo com "Bom dia, tudo bem?"?',
+    dica: 'Lembre-se do primeiro passo antes de mover as mãos e da função das sobrancelhas em perguntas.',
+    opcoes: [
+      'Gritar o nome do colega e fazer o sinal de BOM-DIA rapidamente enquanto ele ainda olha para baixo.',
+      'Entrar no campo visual ou tocar levemente no ombro, fazer BOM-DIA com expressão acolhedora e perguntar TUDO-BEM? elevando as sobrancelhas.',
+      'Soletrar letra por letra B-O-M-D-I-A nas costas do colega para chamar a atenção.',
+      'Aguardar o sinal de entrada tocar e apenas acenar de longe sem estabelecer contato visual.',
+    ],
+    correta: 1,
+    explicacao:
+      'Como mostrado na videoaula da EducaRecife, a comunicação em Libras depende do campo visual. Estabelecer contato visual primeiro e usar a elevação das sobrancelhas na pergunta TUDO-BEM? respeita a gramática não-manual da língua.',
+    videoApoio: BIBLIOTECA_INICIAL[0].videos[0],
+  },
+  {
+    id: 'q2',
+    recursoId: 'lib-2',
+    atividadeTitulo: BIBLIOTECA_INICIAL[1].titulo,
+    etapa: 'Fundamental II',
+    disciplina: 'Apresentações',
+    contextoVideo:
+      'Na aula "01 - Abecedário — TV INES", veja a posição estável da mão na altura do ombro durante a datilologia e como o nome próprio é apresentado.',
+    pergunta:
+      'Durante uma atividade de apresentação pessoal em sala, um estudante pergunta como funciona o "sinal pessoal" e o alfabeto manual (datilologia). Qual orientação reflete a prática correta em Libras?',
+    dica: 'Pense em quando a datilologia é usada e quem tradicionalmente atribui o sinal pessoal na comunidade surda.',
+    opcoes: [
+      'Cada aluno ouvinte deve inventar seu próprio sinal pessoal no primeiro dia e soletrar todas as palavras da frase no alfabeto manual.',
+      'O nome próprio é soletrado em datilologia pausada na altura do ombro apenas na apresentação, enquanto o sinal pessoal é batizado no convívio com a comunidade surda.',
+      'Na Libras, sempre usamos o verbo "ser" sinalizado antes do nome: EU SER JOÃO.',
+      'A mão deve pular para cima e para baixo a cada letra do alfabeto para marcar as sílabas.',
+    ],
+    correta: 1,
+    explicacao:
+      'Na videoaula da TV INES, a datilologia exige mão firme na altura do ombro para garantir leitura visual clara, sendo usada em nomes próprios ou termos sem sinal. O sinal pessoal faz parte da identidade cultural surda e é atribuído por pessoas surdas.',
+    videoApoio: BIBLIOTECA_INICIAL[1].videos[0],
+  },
+  {
+    id: 'q3',
+    recursoId: 'lib-3',
+    atividadeTitulo: BIBLIOTECA_INICIAL[2].titulo,
+    etapa: 'Fundamental I',
+    disciplina: 'Ambiente Escolar',
+    contextoVideo:
+      'Em "A Vida em Libras — Educação I" (TV INES), os sinais de espaços e objetos escolares usam composição e direcionalidade no espaço.',
+    pergunta:
+      'Para orientar um novo colega até a biblioteca da escola usando Libras de forma clara e visual, qual estratégia linguística é a mais fiel à língua?',
+    dica: 'Observe como os sinais compostos e a direção real no espaço ajudam a localizar ambientes.',
+    opcoes: [
+      'Combinar sinais compostos (como SALA + LIVRO) e apontar ou direcionar o trajeto no espaço real indicando direita, esquerda e distância.',
+      'Traduzir palavra por palavra da frase "A biblioteca fica logo ali após a segunda porta à esquerda".',
+      'Escrever um bilhete longo sem demonstrar nenhum ponto de referência visual no espaço.',
+      'Repetir o sinal de LIVRO várias vezes enquanto aponta apenas para o chão.',
+    ],
+    correta: 0,
+    explicacao:
+      'A Libras explora a referenciação espacial real: apontar na direção verdadeira do ambiente e combinar sinais compostos (SALA + LIVRO) torna a orientação imediata e natural, como demonstrado no episódio Educação I da TV INES.',
+    videoApoio: BIBLIOTECA_INICIAL[2].videos[0],
+  },
+  {
+    id: 'q4',
+    recursoId: 'lib-4',
+    atividadeTitulo: BIBLIOTECA_INICIAL[3].titulo,
+    etapa: 'Ensino Médio',
+    disciplina: 'Português',
+    contextoVideo:
+      'No episódio "A Vida em Libras — Gramática I" (TV INES), são apresentados os mecanismos gramaticais próprios que diferenciam a Libras do Português.',
+    pergunta:
+      'Ao trabalhar gêneros textuais comparando Português escrito (L2) e Libras (L1), por que o docente deve evitar o chamado "português sinalizado"?',
+    dica: 'Considere a ordem sintática (Tópico-Comentário vs SVO), os conectivos e as expressões não-manuais.',
+    opcoes: [
+      'Porque a Libras possui estrutura sintática própria — frequentemente Tópico-Comentário, com verbos direcionais e negação simultânea — que perde sentido se copiada na ordem linear do português.',
+      'Porque a Libras não permite construir frases complexas nem expressar tempos verbais.',
+      'Porque o português sinalizado exige o uso obrigatório das duas mãos para todas as preposições.',
+      'Porque os sinais em Libras servem exclusivamente para nomes concretos, sem adjetivos ou verbos.',
+    ],
+    correta: 0,
+    explicacao:
+      'Conforme mostrado em "Gramática I" da TV INES, a Libras é uma língua completa com ordem própria, concordância espacial e marcações não-manuais. Decalcá-la palavra por palavra sobre o português compromete a compreensão visual.',
+    videoApoio: BIBLIOTECA_INICIAL[3].videos[0],
+  },
+  {
+    id: 'q5',
+    recursoId: 'lib-5',
+    atividadeTitulo: BIBLIOTECA_INICIAL[4].titulo,
+    etapa: 'Fundamental II',
+    disciplina: 'Matemática',
+    contextoVideo:
+      'Na videoaula "Fração — Ideias iniciais em Libras" (MathLibras — UFPel), o conceito de parte e todo é construído visualmente no espaço.',
+    pergunta:
+      'Ao explicar a fração 1/4 em uma aula de Matemática utilizando os princípios vistos no vídeo do MathLibras, como o conceito fica mais claro em Libras?',
+    dica: 'Pense em como as duas mãos e o espaço à frente do corpo representam o inteiro e suas divisões.',
+    opcoes: [
+      'Sinalizar o número 1, depois soletrar S-O-B-R-E em datilologia e sinalizar o número 4.',
+      'Posicionar as mãos no espaço vertical (todo abaixo e parte acima) e usar classificadores dividindo uma barra ou círculo em quatro partes iguais, destacando uma delas.',
+      'Escrever apenas a conta no quadro e evitar gestos espaciais para não confundir.',
+      'Repetir quatro vezes o sinal de UM com a mão dominante sem referência de inteiro.',
+    ],
+    correta: 1,
+    explicacao:
+      'O projeto MathLibras mostra que a matemática em Libras ganha clareza conceitual ao representar o todo (denominador) e a parte tomada (numerador) no espaço tridimensional, sem decalcar a palavra "sobre" do português.',
+    videoApoio: BIBLIOTECA_INICIAL[4].videos[0],
+  },
+  {
+    id: 'q6',
+    recursoId: 'lib-6',
+    atividadeTitulo: BIBLIOTECA_INICIAL[5].titulo,
+    etapa: 'Fundamental II',
+    disciplina: 'Ciências',
+    contextoVideo:
+      'No vídeo "Biologia — Célula Animal em Libras" (IFSC Palhoça Bilíngue), observe o uso de esquemas visuais e classificadores para explicar as organelas.',
+    pergunta:
+      'Durante o plano de aula "A Célula como Sistema Visual", qual recurso da Libras visto no vídeo do IFSC ajuda os estudantes a compreenderem a função da membrana plasmática e do núcleo?',
+    dica: 'Lembre-se de como a Libras pode mostrar forma, limite e movimento ao mesmo tempo.',
+    opcoes: [
+      'Classificadores descritivos simultâneos que representam o contorno envolvente da membrana e a entrada ou saída seletiva de substâncias no espaço.',
+      'Substituir todos os nomes científicos por soletração em datilologia rápida sem apoio visual.',
+      'Evitar mostrar imagens da célula para que os alunos imaginem apenas pelos termos em português.',
+      'Falar mais alto apontando para a lousa enquanto permanece de costas para a turma.',
+    ],
+    correta: 0,
+    explicacao:
+      'Como evidencia a videoaula bilíngue do IFSC, classificadores espaciais e simultaneidade permitem visualizar envoltório, proteção e transporte celular de maneira icônica e conceitualmente precisa.',
+    videoApoio: BIBLIOTECA_INICIAL[5].videos[0],
+  },
+  {
+    id: 'q7',
+    recursoId: 'lib-7',
+    atividadeTitulo: BIBLIOTECA_INICIAL[6].titulo,
+    etapa: 'Ensino Médio',
+    disciplina: 'História',
+    contextoVideo:
+      'No episódio "A Vida em Libras — História do Surdo" (TV INES), acompanhe a trajetória desde a fundação do INES até as conquistas legais recentes.',
+    pergunta:
+      'Ao construir a linha do tempo dos direitos linguísticos no Brasil (1857 INES, 1880 Congresso de Milão, 2002 Lei nº 10.436), como a Libras marca o tempo na frase e no espaço?',
+    dica: 'Observe a posição do eixo temporal em relação ao corpo do sinalizante e onde o advérbio de tempo costuma aparecer.',
+    opcoes: [
+      'Usando uma linha imaginária corporal — passado atrás do ombro, presente junto ao corpo, futuro à frente — e situando a marcação temporal no início da sentença.',
+      'Conjugando todos os verbos apenas com sufixos no final do sinal, igual ao português.',
+      'Fazendo todos os sinais de passado sempre abaixo da linha da cintura.',
+      'Ignorando a marcação temporal e deixando que o contexto escrito explique tudo depois.',
+    ],
+    correta: 0,
+    explicacao:
+      'A linha do tempo corporal situa todo o discurso visualmente (passado atrás, presente próximo ao corpo, futuro à frente). Colocar o tempo no início da sentença contextualiza os marcos históricos abordados no vídeo da TV INES.',
+    videoApoio: BIBLIOTECA_INICIAL[6].videos[0],
+  },
+  {
+    id: 'q8',
+    recursoId: 'lib-8',
+    atividadeTitulo: BIBLIOTECA_INICIAL[7].titulo,
+    etapa: 'Fundamental II',
+    disciplina: 'Geografia',
+    contextoVideo:
+      'Na "Aula de Geografia — Território Brasileiro e suas Regiões", veja como o mapa é situado espacialmente e como sinais podem variar entre regiões.',
+    pergunta:
+      'Ao estudar as cinco macrorregiões do Brasil, um estudante percebe que o sinal de uma cor ou alimento muda entre estados diferentes. Qual explicação linguística correta o professor deve compartilhar?',
+    dica: 'Compare esse fenômeno com os sotaques e regionalismos presentes na língua portuguesa.',
+    opcoes: [
+      'Apenas o sinal usado na região Sudeste é oficialmente correto e os demais devem ser corrigidos.',
+      'Assim como o português possui regionalismos, a Libras tem variação lexical natural entre estados, mantendo unidade gramatical e riqueza cultural.',
+      'Se existem dois sinais diferentes para a mesma coisa, significa que a Libras ainda não tem gramática.',
+      'A variação regional impede que surdos de estados diferentes se comuniquem.',
+    ],
+    correta: 1,
+    explicacao:
+      'A variação regional é característica de toda língua natural viva. Valorizar os sinais locais em Geografia combate o preconceito linguístico e aproxima o conteúdo da realidade da escola.',
+    videoApoio: BIBLIOTECA_INICIAL[7].videos[0],
+  },
+  {
+    id: 'q9',
+    recursoId: 'lib-9',
+    atividadeTitulo: BIBLIOTECA_INICIAL[8].titulo,
+    etapa: 'Ensino Médio',
+    disciplina: 'Cultura e Identidade Surda',
+    contextoVideo:
+      'No vídeo "Poesia em Libras — Comunicação e Comunidade Surda" (Hand Talk), observe o ritmo visual, a simetria e as expressões faciais do sinalizante.',
+    pergunta:
+      'Ao analisar a poesia visual em Libras exibida no vídeo de apoio, qual conclusão expressa corretamente o papel das expressões não-manuais e da experiência visual?',
+    dica: 'Observe se as expressões faciais e o ritmo corporal são meros enfeites ou parte da própria estrutura da língua.',
+    opcoes: [
+      'As expressões faciais e corporais exercem função gramatical e poética central, articulando ritmo visual e sentidos impossíveis de reproduzir em português sinalizado.',
+      'Elas servem apenas como mímica complementar para substituir sinais esquecidos.',
+      'A poesia em Libras depende exclusivamente da rima sonora das palavras faladas em voz alta.',
+      'Na perspectiva socioantropológica, a surdez é tratada apenas como falta auditiva a ser corrigida.',
+    ],
+    correta: 0,
+    explicacao:
+      'As expressões não-manuais são um dos cinco parâmetros da Libras e, na arte surda, integram sintaxe, intensidade, perspectiva e ritmo visual — pilares da identidade e cultura surda.',
+    videoApoio: BIBLIOTECA_INICIAL[8].videos[0],
+  },
+];
+
+export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
+  {
+    id: 'sign-bom-dia',
+    sinalNome: 'Bom dia',
+    categoria: 'Saudações e Cortesia',
+    etapa: 'Fundamental I',
+    isSinalComposto: true,
+    etapasMovimento: [
+      {
+        labelSemSpoiler: 'Etapa 1 de 2 · Mão junto ao queixo',
+        labelCompleta: 'Etapa 1: Sinal de BOM',
+        descricao:
+          'A mão aberta (configuração em B) encosta próximo ao queixo e sai suavemente para frente.',
+      },
+      {
+        labelSemSpoiler: 'Etapa 2 de 2 · Arco ascendente no espaço',
+        labelCompleta: 'Etapa 2: Sinal de DIA',
+        descricao:
+          'Em seguida, a mão com indicador estendido (ou aberta) realiza um arco para cima e para o lado, completando o cumprimento.',
+      },
+    ],
+    imagemUrl: '/src/assets/images/sinal_bom_dia_1796723572451.jpg',
+    imagemAlt:
+      'Ilustração mostrando mão aberta encostando próximo ao queixo e se movendo suavemente para fora com expressão acolhedora.',
+    configuracaoMao: 'Sinal composto: mão em B (Etapa 1) seguida de mão em D/aberta (Etapa 2).',
+    pontoArticulacao: 'Região do queixo/boca (Etapa 1) e espaço neutro à frente do ombro (Etapa 2).',
+    movimento:
+      'Sequência em dois tempos: primeiro a saída suave a partir do queixo e, logo depois, o arco indicando o período da manhã.',
+    expressaoNaoManual: 'Sorriso aberto e contato visual direcionado ao interlocutor.',
+    contextoUso:
+      'Por ser um sinal composto (BOM + DIA), o movimento sequencial mostra exatamente a passagem da 1ª para a 2ª parte.',
+    distratores: ['Desculpa', 'Biblioteca', 'Até amanhã'],
+    videoApoio: BIBLIOTECA_INICIAL[0].videos[0],
+  },
+  {
+    id: 'sign-tudo-bem',
+    sinalNome: 'Tudo bem?',
+    categoria: 'Saudações e Cortesia',
+    etapa: 'Fundamental I',
+    isSinalComposto: false,
+    etapasMovimento: [
+      {
+        labelSemSpoiler: 'Etapa 1 de 2 · Posição inicial no peito',
+        labelCompleta: 'Etapa 1: Configuração positiva',
+        descricao:
+          'A mão fechada com o polegar para cima posiciona-se no espaço neutro à frente do peito.',
+      },
+      {
+        labelSemSpoiler: 'Etapa 2 de 2 · Movimento + sobrancelhas',
+        labelCompleta: 'Etapa 2: Entonação interrogativa',
+        descricao:
+          'Ocorre um leve movimento para cima e para frente acompanhado da elevação das sobrancelhas.',
+      },
+    ],
+    imagemUrl: '/src/assets/images/sinal_tudo_bem_1796723573827.jpg',
+    imagemAlt:
+      'Ilustração mostrando mão fechada com polegar levantado na altura do peito, movimento leve e sobrancelhas arqueadas em sinal de pergunta.',
+    configuracaoMao: 'Mão fechada com o polegar estendido para cima (sinal de positivo/bem).',
+    pontoArticulacao: 'Espaço neutro à frente do peito.',
+    movimento: 'Pequeno movimento firme para cima ou à frente, acompanhando a entonação visual.',
+    expressaoNaoManual:
+      'Sobrancelhas levemente levantadas quando é pergunta ("Tudo bem?"); sorriso tranquilo quando é resposta ("Tudo bem!").',
+    contextoUso:
+      'Perfeito para demonstrar à turma como a expressão facial muda uma frase de afirmação para pergunta sem mudar o sinal manual.',
+    distratores: ['Obrigado(a)', 'Por favor', 'Sala de aula'],
+    videoApoio: BIBLIOTECA_INICIAL[0].videos[1],
+  },
+  {
+    id: 'sign-obrigado',
+    sinalNome: 'Obrigado(a)',
+    categoria: 'Saudações e Cortesia',
+    etapa: 'Fundamental I',
+    isSinalComposto: false,
+    etapasMovimento: [
+      {
+        labelSemSpoiler: 'Etapa 1 de 2 · Contato na testa',
+        labelCompleta: 'Etapa 1: Toque na testa',
+        descricao: 'As pontas dos dedos da mão plana tocam suavemente o centro da testa.',
+      },
+      {
+        labelSemSpoiler: 'Etapa 2 de 2 · Arco para frente',
+        labelCompleta: 'Etapa 2: Direcionamento cordial',
+        descricao:
+          'A mão descreve um arco suave da testa em direção ao interlocutor, com leve inclinação de cabeça.',
+      },
+    ],
+    imagemUrl: '/src/assets/images/sinal_obrigado_1796723574487.jpg',
+    imagemAlt:
+      'Ilustração mostrando mão aberta com pontas dos dedos tocando a testa e se deslocando para frente em direção ao interlocutor.',
+    configuracaoMao: 'Mão plana aberta com dedos juntos.',
+    pontoArticulacao: 'Centro da testa.',
+    movimento: 'Deslocamento suave da testa para frente, em direção à pessoa com quem se fala.',
+    expressaoNaoManual: 'Expressão cordial e leve inclinação afirmativa de cabeça.',
+    contextoUso:
+      'Usado ao agradecer a um colega ou professor após receber ajuda, material ou resposta durante a aula.',
+    distratores: ['Bom dia', 'Escola', 'Ajuda'],
+    videoApoio: BIBLIOTECA_INICIAL[0].videos[0],
+  },
+  {
+    id: 'sign-por-favor',
+    sinalNome: 'Por favor',
+    categoria: 'Saudações e Cortesia',
+    etapa: 'Fundamental I',
+    isSinalComposto: false,
+    etapasMovimento: [
+      {
+        labelSemSpoiler: 'Etapa 1 de 2 · Palmas unidas ao centro',
+        labelCompleta: 'Etapa 1: União das mãos',
+        descricao: 'As duas mãos abertas unem-se palma a palma na altura do centro do peito.',
+      },
+      {
+        labelSemSpoiler: 'Etapa 2 de 2 · Oscilação cordial',
+        labelCompleta: 'Etapa 2: Movimento suave para frente',
+        descricao:
+          'As mãos unidas fazem um pequeno deslocamento cordial para frente e para baixo.',
+      },
+    ],
+    imagemUrl: '/src/assets/images/sinal_por_favor_1796723574451.jpg',
+    imagemAlt:
+      'Ilustração mostrando as duas mãos espalmadas unidas palma a palma na altura do peito com movimento suave.',
+    configuracaoMao: 'Ambas as mãos abertas, com palmas unidas uma de frente para a outra.',
+    pontoArticulacao: 'À frente do centro do peito.',
+    movimento: 'Pequeno movimento suave para baixo/frente ou leve oscilação cordial das mãos unidas.',
+    expressaoNaoManual: 'Expressão serena e educada, com olhar atento ao colega.',
+    contextoUso:
+      'Fundamental nos combinados de sala de aula ao pedir um material emprestado ou solicitar licença para passar.',
+    distratores: ['Tudo bem?', 'Fração', 'Biblioteca'],
+    videoApoio: BIBLIOTECA_INICIAL[0].videos[1],
+  },
+  {
+    id: 'sign-escola',
+    sinalNome: 'Escola / Estudar',
+    categoria: 'Ambiente Escolar',
+    etapa: 'Fundamental I',
+    isSinalComposto: true,
+    etapasMovimento: [
+      {
+        labelSemSpoiler: 'Etapa 1 de 2 · Mãos em ângulo superior',
+        labelCompleta: 'Etapa 1: Sinal de CASA',
+        descricao:
+          'As duas mãos abertas encostam as pontas dos dedos formando um telhado angular à frente do peito.',
+      },
+      {
+        labelSemSpoiler: 'Etapa 2 de 2 · Palmas abertas inferiores',
+        labelCompleta: 'Etapa 2: Sinal de ESTUDAR',
+        descricao:
+          'Em seguida, as mãos descem ao espaço neutro com palmas para cima, abrindo e fechando como um livro.',
+      },
+    ],
+    imagemUrl: '/src/assets/images/sinal_escola_1796723574569.jpg',
+    imagemAlt:
+      'Ilustração mostrando as duas mãos formando um telhado angular acima da altura do peito combinado com gesto de livro aberto.',
+    configuracaoMao: 'Sinal composto: mãos em telhado (Etapa 1) + palmas abertas de livro (Etapa 2).',
+    pontoArticulacao: 'Espaço neutro à frente do tronco e ombros.',
+    movimento: 'Composição sequencial em duas partes: primeiro forma-se a estrutura de abrigo e logo em seguida o gesto de estudo.',
+    expressaoNaoManual: 'Expressão neutra/atenta de apresentação de conceito.',
+    contextoUso:
+      'Exemplo clássico de sinal composto em Libras (CASA + ESTUDAR): visualizar a animação em 2 etapas evita confundir a ordem dos movimentos.',
+    distratores: ['Por favor', 'Bom dia', 'Obrigado(a)'],
+    videoApoio: BIBLIOTECA_INICIAL[2].videos[0],
+  },
+  {
+    id: 'sign-ajuda',
+    sinalNome: 'Ajuda / Ajudar',
+    categoria: 'Convivência Escolar',
+    etapa: 'Fundamental I',
+    isSinalComposto: true,
+    etapasMovimento: [
+      {
+        labelSemSpoiler: 'Etapa 1 de 2 · Apoio sobre a palma',
+        labelCompleta: 'Etapa 1: Posição de apoio',
+        descricao:
+          'A mão dominante fechada com polegar levantado repousa sobre a palma aberta da outra mão.',
+      },
+      {
+        labelSemSpoiler: 'Etapa 2 de 2 · Deslocamento direcional',
+        labelCompleta: 'Etapa 2: Direção do verbo (Eu → Você)',
+        descricao:
+          'O conjunto move-se para frente ("eu ajudo você") ou em direção ao corpo ("você me ajuda?").',
+      },
+    ],
+    imagemUrl: '/src/assets/images/sinal_ajuda_1796723574940.jpg',
+    imagemAlt:
+      'Ilustração mostrando uma mão fechada com polegar para cima apoiada sobre a palma aberta da outra mão movendo-se para frente.',
+    configuracaoMao: 'Mão dominante fechada com polegar levantado apoiada sobre a palma aberta da mão de apoio.',
+    pontoArticulacao: 'Espaço neutro à frente do peito.',
+    movimento:
+      'Movimento direcional conjunto em duas fases: apoio inicial seguido de deslocamento para frente ou para si.',
+    expressaoNaoManual: 'Olhar colaborativo; sobrancelhas arqueadas quando usado como pedido ("Pode me ajudar?").',
+    contextoUso:
+      'Mostra aos estudantes a direcionalidade verbal da Libras: ver o movimento completo ajuda a entender que a direção muda quem ajuda quem.',
+    distratores: ['Tudo bem?', 'Escola', 'Bom dia'],
+    videoApoio: BIBLIOTECA_INICIAL[2].videos[0],
+  },
+];
+
+export const ESCOLA_INICIAL: SchoolState = {
+  info: {
+    nome: 'Escola Estadual Modelo Paulo Freire (Exemplo)',
+    rede: 'Pública Estadual',
+    uf: 'Belo Horizonte / MG',
+  },
+  turmas: [
+    {
+      id: 't1',
+      nome: '5º Ano A',
+      etapa: 'Fundamental I',
+      docente: 'Profa. Aline Ferreira',
+      disciplina: 'Ciências',
+      participacao: '84%',
+    },
+    {
+      id: 't2',
+      nome: '7º Ano B',
+      etapa: 'Fundamental II',
+      docente: 'Prof. Rafael Mendes',
+      disciplina: 'Matemática',
+      participacao: '76%',
+    },
+    {
+      id: 't3',
+      nome: '2ª Série A',
+      etapa: 'Ensino Médio',
+      docente: 'Profa. Juliana Matos',
+      disciplina: 'História',
+      participacao: '74%',
+    },
+  ],
+};
+
+export function createInitialState(): AppState {
+  return {
+    role: 'visitante',
+    profConta: {
+      nome: 'Docente Visitante (Demo)',
+      escola: 'Rede Escolar Brasileira',
+      area: 'Multidisciplinar',
+    },
+    planos: PLANOS_INICIAIS,
+    escola: ESCOLA_INICIAL,
+    quizIndex: 0,
+    customLibraryVideos: {},
+  };
+}
