@@ -36,6 +36,8 @@ interface EscolaViewProps {
       etapa: UserStage;
     }
   ) => Promise<void>;
+  onDeleteUserAccount: (uid: string) => Promise<void>;
+  onClearAccessHistory: () => Promise<void>;
   onUpdateInfo: (info: SchoolInfo) => Promise<void> | void;
   onAddClass: (turma: SchoolClass) => Promise<void> | void;
   onDeleteClass: (id: string) => Promise<void> | void;
@@ -45,8 +47,10 @@ const ROLE_BADGE_LABEL: Record<AccountRole, string> = {
   gestor: 'Gestor Escolar',
   professor: 'Professor',
   estudante: 'Estudante',
-  pendente: 'Aguardando designação',
+  pendente: 'Sem perfil atribuído',
 };
+
+type AccountHistoryFilter = 'todos' | 'autorizados' | 'recusados_bloqueados';
 
 export function EscolaView({
   escola,
@@ -58,6 +62,8 @@ export function EscolaView({
   onToggleRoleAssignment,
   onDeleteRoleAssignment,
   onUpdateUserRole,
+  onDeleteUserAccount,
+  onClearAccessHistory,
   onUpdateInfo,
   onAddClass,
   onDeleteClass,
@@ -85,6 +91,9 @@ export function EscolaView({
     setUf(escola.info.uf);
   }, [escola.info]);
 
+  const [historyFilter, setHistoryFilter] = useState<AccountHistoryFilter>('todos');
+  const [clearingHistory, setClearingHistory] = useState(false);
+
   const docentesUnicos = new Set(escola.turmas.map((t) => t.docente.trim().toLowerCase())).size;
   const mediaParticipacao = escola.turmas.length
     ? Math.round(
@@ -93,7 +102,27 @@ export function EscolaView({
       )
     : 0;
 
-  const pendingAccounts = userAccounts.filter((u) => u.status === 'pendente' || u.role === 'pendente');
+  const pendingRequests = userAccounts.filter((u) => u.status === 'pendente');
+  const nonPendingAccounts = userAccounts.filter((u) => u.status !== 'pendente');
+  const filteredHistoryAccounts = nonPendingAccounts.filter((u) => {
+    if (historyFilter === 'autorizados') return u.status === 'autorizado';
+    if (historyFilter === 'recusados_bloqueados') {
+      return u.status === 'recusado' || u.status === 'suspenso';
+    }
+    return true;
+  });
+  const clearableHistoryCount = userAccounts.filter(
+    (u) => u.uid !== currentUid && (u.status === 'recusado' || u.status === 'suspenso')
+  ).length;
+
+  const handleClearHistoryClick = async () => {
+    setClearingHistory(true);
+    try {
+      await onClearAccessHistory();
+    } finally {
+      setClearingHistory(false);
+    }
+  };
 
   const handleSubmitAssignment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,10 +201,12 @@ export function EscolaView({
               liberadas. Pré-autorize o e-mail abaixo ou aprove quem já entrou com Google.
             </p>
           </div>
-          {pendingAccounts.length > 0 && (
-            <span className="rounded-lg bg-[var(--es-amber-soft)] border border-[var(--es-amber)] px-3 py-1.5 text-xs font-bold text-[var(--es-amber-text)]">
-              {pendingAccounts.length}{' '}
-              {pendingAccounts.length === 1 ? 'conta aguardando aprovação' : 'contas aguardando aprovação'}
+          {pendingRequests.length > 0 && (
+            <span className="text-xs font-bold text-[var(--es-amber-text)]">
+              {pendingRequests.length}{' '}
+              {pendingRequests.length === 1
+                ? 'pedido aguardando análise'
+                : 'pedidos aguardando análise'}
             </span>
           )}
         </div>
@@ -287,29 +318,196 @@ export function EscolaView({
             </button>
           </form>
 
-          {/* Listas de Contas Registradas e Pré-autorizações */}
-          <div className="space-y-5">
-            {/* Contas que já entraram com Google */}
+          {/* Listas de Pedidos Pendentes, Histórico de Acessos e Pré-autorizações */}
+          <div className="space-y-6">
+            {/* 1. Pedidos de acesso pendentes */}
             <div className="space-y-2.5">
-              <h3 className="text-sm font-extrabold text-[var(--es-blue-dark)]">
-                Contas autenticadas ({userAccounts.length})
-              </h3>
-              {userAccounts.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold text-[var(--es-blue-dark)]">
+                  Pedidos de acesso pendentes ({pendingRequests.length})
+                </h3>
+                <span className="text-[11px] text-[var(--es-muted)]">
+                  Aprove, recuse ou apague o pedido
+                </span>
+              </div>
+
+              {pendingRequests.length === 0 ? (
+                <p className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] p-3 text-xs text-[var(--es-muted)]">
+                  Nenhum pedido pendente no momento.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+                  {pendingRequests.map((acc) => (
+                    <div
+                      key={acc.uid}
+                      className="rounded-lg border border-[var(--es-amber)] bg-[var(--es-amber-soft)] p-3 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-[var(--es-text)] truncate">
+                            {acc.displayName}
+                          </p>
+                          <p className="text-[11px] text-[var(--es-muted)] truncate">{acc.email}</p>
+                        </div>
+                        <span className="text-[11px] font-bold text-[var(--es-amber-text)]">
+                          Aguardando decisão
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateUserRole(acc.uid, {
+                              role: 'professor',
+                              status: 'autorizado',
+                              turmaNome: acc.turmaNome,
+                              etapa: acc.etapa,
+                            })
+                          }
+                          className="rounded-md border border-[var(--es-green)] bg-[var(--es-btn-green)] px-2.5 py-1 text-[11px] font-bold text-white hover:brightness-110 cursor-pointer"
+                        >
+                          Aprovar Professor
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateUserRole(acc.uid, {
+                              role: 'estudante',
+                              status: 'autorizado',
+                              turmaNome: acc.turmaNome,
+                              etapa: acc.etapa,
+                            })
+                          }
+                          className="rounded-md bg-[var(--es-btn-blue)] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[var(--es-btn-blue-hover)] cursor-pointer"
+                        >
+                          Aprovar Estudante
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateUserRole(acc.uid, {
+                              role: 'gestor',
+                              status: 'autorizado',
+                              turmaNome: acc.turmaNome,
+                              etapa: acc.etapa,
+                            })
+                          }
+                          className="rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+                        >
+                          Aprovar Gestor
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateUserRole(acc.uid, {
+                              role: 'pendente',
+                              status: 'recusado',
+                              turmaNome: acc.turmaNome,
+                              etapa: acc.etapa,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--es-danger-text)] hover:bg-[#B83A3A] hover:text-white cursor-pointer"
+                        >
+                          <UserX className="h-3 w-3" aria-hidden="true" />
+                          <span>Recusar pedido</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteUserAccount(acc.uid)}
+                          aria-label={`Apagar pedido de ${acc.email}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--es-danger-text)] hover:bg-[var(--es-danger-bg)] cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          <span>Apagar pedido</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 2. Histórico de acessos e contas registradas */}
+            <div className="space-y-2.5 pt-2 border-t border-[var(--es-border)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold text-[var(--es-blue-dark)]">
+                  Histórico de acessos ({nonPendingAccounts.length})
+                </h3>
+                {clearableHistoryCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={clearingHistory}
+                    onClick={handleClearHistoryClick}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--es-danger-text)] hover:bg-[#B83A3A] hover:text-white disabled:opacity-60 cursor-pointer"
+                  >
+                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    <span>
+                      {clearingHistory
+                        ? 'Apagando...'
+                        : `Apagar recusados/bloqueados (${clearableHistoryCount})`}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              <div
+                role="group"
+                aria-label="Filtrar histórico de acessos"
+                className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] p-1"
+              >
+                <button
+                  type="button"
+                  onClick={() => setHistoryFilter('todos')}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                    historyFilter === 'todos'
+                      ? 'bg-[var(--es-btn-blue)] text-white'
+                      : 'text-[var(--es-muted)] hover:text-[var(--es-blue-dark)]'
+                  }`}
+                >
+                  Todos ({nonPendingAccounts.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistoryFilter('autorizados')}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                    historyFilter === 'autorizados'
+                      ? 'bg-[var(--es-btn-blue)] text-white'
+                      : 'text-[var(--es-muted)] hover:text-[var(--es-blue-dark)]'
+                  }`}
+                >
+                  Autorizados
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistoryFilter('recusados_bloqueados')}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                    historyFilter === 'recusados_bloqueados'
+                      ? 'bg-[var(--es-btn-blue)] text-white'
+                      : 'text-[var(--es-muted)] hover:text-[var(--es-blue-dark)]'
+                  }`}
+                >
+                  Recusados / Bloqueados
+                </button>
+              </div>
+
+              {filteredHistoryAccounts.length === 0 ? (
                 <p className="text-xs text-[var(--es-muted)]">
-                  Nenhuma conta autenticada encontrada além da sessão atual.
+                  Nenhum registro encontrado neste filtro do histórico.
                 </p>
               ) : (
                 <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
-                  {userAccounts.map((acc) => {
+                  {filteredHistoryAccounts.map((acc) => {
                     const isSelf = acc.uid === currentUid;
-                    const isPending = acc.status === 'pendente' || acc.role === 'pendente';
+                    const isRejectedOrBlocked =
+                      acc.status === 'recusado' || acc.status === 'suspenso';
 
                     return (
                       <div
                         key={acc.uid}
                         className={`rounded-lg border p-3 flex flex-wrap items-center justify-between gap-3 ${
-                          isPending
-                            ? 'border-[var(--es-amber)] bg-[var(--es-amber-soft)]'
+                          isRejectedOrBlocked
+                            ? 'border-[var(--es-danger-border)] bg-[var(--es-danger-bg)]'
                             : 'border-[var(--es-border)] bg-[var(--es-bg)]'
                         }`}
                       >
@@ -322,9 +520,9 @@ export function EscolaView({
                             {ROLE_BADGE_LABEL[acc.role]} ·{' '}
                             {acc.status === 'autorizado'
                               ? 'Autorizado'
-                              : acc.status === 'suspenso'
-                              ? 'Suspenso'
-                              : 'Pendente'}
+                              : acc.status === 'recusado'
+                              ? 'Pedido recusado'
+                              : 'Bloqueado / Suspenso'}
                             {acc.turmaNome ? ` · ${acc.turmaNome}` : ''}
                           </p>
                         </div>
@@ -385,20 +583,48 @@ export function EscolaView({
                             >
                               Estudante
                             </button>
+                            {acc.status !== 'recusado' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateUserRole(acc.uid, {
+                                    role: 'pendente',
+                                    status: 'recusado',
+                                    turmaNome: acc.turmaNome,
+                                    etapa: acc.etapa,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-md border border-[var(--es-danger-border)] bg-[var(--es-surface)] px-2 py-1 text-[11px] font-bold text-[var(--es-danger-text)] hover:bg-[#B83A3A] hover:text-white cursor-pointer"
+                              >
+                                <UserX className="h-3 w-3" aria-hidden="true" />
+                                <span>Recusar</span>
+                              </button>
+                            )}
+                            {acc.status === 'autorizado' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateUserRole(acc.uid, {
+                                    role: acc.role,
+                                    status: 'suspenso',
+                                    turmaNome: acc.turmaNome,
+                                    etapa: acc.etapa,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-md border border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] px-2 py-1 text-[11px] font-bold text-[var(--es-danger-text)] hover:bg-[#B83A3A] hover:text-white cursor-pointer"
+                              >
+                                <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+                                <span>Bloquear</span>
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() =>
-                                onUpdateUserRole(acc.uid, {
-                                  role: acc.role,
-                                  status: 'suspenso',
-                                  turmaNome: acc.turmaNome,
-                                  etapa: acc.etapa,
-                                })
-                              }
-                              className="inline-flex items-center gap-1 rounded-md border border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] px-2 py-1 text-[11px] font-bold text-[var(--es-danger-text)] hover:bg-[#B83A3A] hover:text-white cursor-pointer"
+                              onClick={() => onDeleteUserAccount(acc.uid)}
+                              aria-label={`Apagar registro de ${acc.email} do histórico`}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2 py-1 text-[11px] font-bold text-[var(--es-danger-text)] hover:bg-[var(--es-danger-bg)] cursor-pointer"
                             >
-                              <UserX className="h-3 w-3" aria-hidden="true" />
-                              <span>Bloquear</span>
+                              <Trash2 className="h-3 w-3" aria-hidden="true" />
+                              <span>Apagar</span>
                             </button>
                           </div>
                         )}

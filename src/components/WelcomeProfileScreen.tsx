@@ -1,18 +1,28 @@
 import {
   ArrowRight,
   BookOpen,
+  CheckCircle2,
   Compass,
   GraduationCap,
   Lock,
   LogIn,
+  ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
 import type { UserAccount } from '../types/entresinais';
+
+export interface AccessDecisionNotice {
+  type: 'accepted' | 'rejected' | 'suspended' | 'deleted';
+  title: string;
+  detail: string;
+}
 
 interface WelcomeProfileScreenProps {
   authLoading: boolean;
   authError: string;
   currentAccount: UserAccount | null;
+  decisionNotice: AccessDecisionNotice | null;
+  onDismissNotice: () => void;
   onGoogleLogin: (intendedPortal: 'gestor' | 'docente_discente') => void;
   onEnterAuthorizedApp: () => void;
   onContinueAsVisitor: () => void;
@@ -24,6 +34,8 @@ export function WelcomeProfileScreen({
   authLoading,
   authError,
   currentAccount,
+  decisionNotice,
+  onDismissNotice,
   onGoogleLogin,
   onEnterAuthorizedApp,
   onContinueAsVisitor,
@@ -97,8 +109,47 @@ export function WelcomeProfileScreen({
           </div>
         )}
 
+        {decisionNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`rounded-xl border p-4 flex flex-wrap items-start justify-between gap-3 ${
+              decisionNotice.type === 'accepted'
+                ? 'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-text)]'
+                : 'border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] text-[var(--es-danger-text)]'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              {decisionNotice.type === 'accepted' ? (
+                <CheckCircle2 className="h-5 w-5 text-[var(--es-green)] shrink-0 mt-0.5" aria-hidden="true" />
+              ) : (
+                <ShieldAlert className="h-5 w-5 text-[var(--es-danger-text)] shrink-0 mt-0.5" aria-hidden="true" />
+              )}
+              <div className="space-y-0.5">
+                <p className="text-sm font-extrabold">{decisionNotice.title}</p>
+                <p className="text-xs sm:text-sm opacity-90">{decisionNotice.detail}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onDismissNotice}
+              className="rounded-md border border-current/30 px-2.5 py-1 text-xs font-bold hover:opacity-80 cursor-pointer"
+            >
+              Dispensar
+            </button>
+          </div>
+        )}
+
         {currentAccount && (
-          <div className="rounded-xl border border-[var(--es-blue)] bg-[var(--es-blue-soft)] p-5 flex flex-wrap items-center justify-between gap-4">
+          <div
+            className={`rounded-xl border p-5 flex flex-wrap items-center justify-between gap-4 ${
+              currentAccount.status === 'recusado' || currentAccount.status === 'suspenso'
+                ? 'border-[var(--es-danger-border)] bg-[var(--es-danger-bg)]'
+                : currentAccount.status === 'autorizado'
+                ? 'border-[var(--es-green)] bg-[var(--es-green-soft)]'
+                : 'border-[var(--es-blue)] bg-[var(--es-blue-soft)]'
+            }`}
+          >
             <div className="space-y-1">
               <p className="text-xs font-bold text-[var(--es-blue-dark)]">
                 Sessão autenticada encontrada ({currentAccount.email})
@@ -106,27 +157,43 @@ export function WelcomeProfileScreen({
               <p className="text-sm font-bold text-[var(--es-text)]">
                 {currentAccount.displayName} ·{' '}
                 {currentAccount.status === 'autorizado'
-                  ? `Perfil designado: ${
+                  ? `Pedido aceito — Perfil: ${
                       currentAccount.role === 'gestor'
                         ? 'Gestor Escolar'
                         : currentAccount.role === 'professor'
                         ? 'Professor'
                         : 'Estudante'
                     }`
+                  : currentAccount.status === 'recusado'
+                  ? 'Pedido de acesso recusado pelo Gestor Escolar'
                   : currentAccount.status === 'suspenso'
                   ? 'Acesso suspenso pela coordenação'
                   : 'Aguardando designação de perfil pelo Gestor Escolar'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={onEnterAuthorizedApp}
-                className="inline-flex items-center gap-2 rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] cursor-pointer"
-              >
-                <span>Continuar no meu ambiente</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </button>
+              {currentAccount.status === 'autorizado' && (
+                <button
+                  type="button"
+                  onClick={onEnterAuthorizedApp}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] cursor-pointer"
+                >
+                  <span>Entrar no meu ambiente</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+              {(currentAccount.status === 'pendente' ||
+                currentAccount.status === 'recusado' ||
+                currentAccount.status === 'suspenso') && (
+                <button
+                  type="button"
+                  onClick={onEnterAuthorizedApp}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-4 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+                >
+                  <span>Ver situação do pedido</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onSignOut}

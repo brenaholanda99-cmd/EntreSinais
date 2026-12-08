@@ -152,8 +152,8 @@ export function VisitorPreviewView({ onRequestLogin }: VisitorPreviewViewProps) 
               <div className="space-y-5">
                 <div className="space-y-2">
                   <p className="text-xs font-bold text-[var(--es-blue-dark)]">
-                    01. Demonstração animada de sinal composto (Exemplo: &ldquo;{sampleSign.sinalNome}
-                    &rdquo;)
+                    01. Demonstração em 3D interativo do sinal composto (Exemplo: &ldquo;
+                    {sampleSign.sinalNome}&rdquo;)
                   </p>
                   <SignMotionPlayer item={sampleSign} hideLabelSpoiler={false} />
                 </div>

@@ -20,12 +20,12 @@ export interface SourceReferenceItem {
 }
 
 export const VISITOR_DEMO_VIDEO: YouTubeVideoRef = {
-  id: 'R5ey_vJOrm0',
-  titulo: 'Saudações e Cumprimentos em Libras (Amostra de Apoio)',
-  canal: 'EducaRecife',
-  url: 'https://www.youtube.com/watch?v=R5ey_vJOrm0',
+  id: '0Blw0JGc59I',
+  titulo: 'Libras - Bom dia (Vídeo de Referência)',
+  canal: 'Incluir Tecnologia',
+  url: 'https://www.youtube.com/watch?v=0Blw0JGc59I',
   dicaAplicacao:
-    'Exemplo de videoaula pública usada para apoiar docentes iniciantes antes da prática de acolhimento visual.',
+    'Demonstração clara do sinal composto BOM (mão em pinça junto à boca/queixo abrindo para frente) + DIA (letra D cruzando horizontalmente o peito da esquerda para a direita), base visual do modelo 3D.',
 };
 
 export const VISITOR_DEMO_LESSON = {
@@ -34,11 +34,11 @@ export const VISITOR_DEMO_LESSON = {
   etapa: 'Fundamental I' as SchoolStage,
   serie: '4º e 5º anos',
   objetivo:
-    'Demonstrar aos visitantes como o EntreSinais combina movimento visual do sinal, videoaula de apoio para o docente e explicação gramatical sem depender de português sinalizado.',
+    'Demonstrar aos visitantes como o EntreSinais combina modelagem 3D articulada do sinal, videoaula de apoio no YouTube e explicação gramatical sem depender de português sinalizado.',
   roteiroEtapas: [
     'Etapa 1 (Acolhida visual): Antes de sinalizar, estabelece-se contato visual entrando no campo de visão do interlocutor — nunca chamando pelas costas sem aviso visual.',
-    'Etapa 2 (Observação em dois tempos): Demonstração animada do sinal composto "Bom dia" (BOM junto ao queixo + DIA em arco espacial), destacando configuração de mão e trajetória.',
-    'Etapa 3 (Expressão não-manual): Comparação prática entre afirmação e pergunta usando a elevação das sobrancelhas, evitando traduzir palavra por palavra do português.',
+    'Etapa 2 (Observação em 3D em dois tempos): Demonstração articulada do sinal composto "Bom dia" — BOM (mão em pinça junto à boca/queixo abrindo para frente) seguido de DIA (letra D cruzando o peito da esquerda para a direita) — permitindo girar a câmera e focar dedos e rosto.',
+    'Etapa 3 (Expressão não-manual): Comparação prática entre afirmação e pergunta usando a elevação/franzimento das sobrancelhas, evitando traduzir palavra por palavra do português.',
   ],
   notaLinguistica:
     'Na Libras, cinco parâmetros formam cada sinal: Configuração de Mão (CM), Ponto de Articulação (PA), Movimento (M), Orientação da palma (Or) e Expressões Não-Manuais (ENM).',
@@ -206,13 +206,13 @@ export const CONTENT_SOURCES_CATALOG: SourceReferenceItem[] = [
   {
     id: 'src-educarecife-handtalk',
     categoria: 'Acervo Audiovisual',
-    titulo: 'EducaRecife, Neto Libras, Hand Talk e Aldemir & Roseane Lima',
+    titulo: 'Incluir Tecnologia, EducaRecife, Neto Libras, Hand Talk e Aldemir & Roseane Lima',
     autorOuOrgao: 'Redes públicas e produtores educacionais de Libras',
     descricao:
-      'Vídeos introdutórios de saudações cotidianas, geografia do território brasileiro e poesia visual surda (além da inspiração visual de avatares para movimento de sinais).',
+      'Vídeos de referência de saudações cotidianas (incluindo "Libras - Bom dia"), geografia do território brasileiro e poesia visual surda, servindo de base direta para a modelagem 3D dos sinais.',
     usoNoApp:
-      'Base para os roteiros iniciais de acolhida escolar, variação regional e cultura surda.',
-    url: 'https://www.youtube.com/watch?v=R5ey_vJOrm0',
+      'Base para o modelo 3D de demonstração e os roteiros iniciais de acolhida escolar, variação regional e cultura surda.',
+    url: 'https://www.youtube.com/watch?v=0Blw0JGc59I',
   },
   {
     id: 'src-dicionario-ines',

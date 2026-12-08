@@ -2,7 +2,7 @@ export type UserRole = 'visitante' | 'professor' | 'estudante' | 'gestor';
 
 export type AccountRole = 'gestor' | 'professor' | 'estudante' | 'pendente';
 
-export type AccountStatus = 'autorizado' | 'pendente' | 'suspenso';
+export type AccountStatus = 'autorizado' | 'pendente' | 'recusado' | 'suspenso';
 
 export type ViewId =
   | 'inicio'

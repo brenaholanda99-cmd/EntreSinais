@@ -23,10 +23,18 @@ export const BIBLIOTECA_INICIAL: LibraryItem[] = [
       'Organizar um círculo visual de 5 minutos no início da semana para que todos cumprimentem colegas com contato visual e expressões não-manuais adequadas.',
     roteiroProjecao: [
       '1. Antes de sinalizar, estabeleça contato visual com o interlocutor.',
-      '2. Pratique a diferença entre BOM-DIA / BOA-TARDE / BOA-NOITE observando ponto de articulação e movimento.',
-      '3. Pergunte TUDO-BEM? usando elevação de sobrancelhas (marcação não-manual interrogativa).',
+      '2. Pratique BOM-DIA em dois tempos: BOM (pinça fechada junto à boca/queixo abrindo para frente) + DIA (letra D cruzando da esquerda do peito até o lado direito), sem usar a letra B no início.',
+      '3. Pergunte TUDO-BEM? combinando BOM + polegar positivo com elevação/franzimento de sobrancelhas (marcação não-manual interrogativa).',
     ],
     videos: [
+      {
+        id: '0Blw0JGc59I',
+        titulo: 'Libras - Bom dia',
+        canal: 'Incluir Tecnologia',
+        url: 'https://www.youtube.com/watch?v=0Blw0JGc59I',
+        dicaAplicacao:
+          'Referência direta da execução correta de BOM + DIA: a mão inicia fechada com pontas dos dedos unidas junto à boca/queixo abrindo para frente (BOM), seguida da configuração em D (DIA).',
+      },
       {
         id: 'R5ey_vJOrm0',
         titulo: 'Saudações e Cumprimentos em Libras',
@@ -361,19 +369,19 @@ export const QUIZZES: QuizQuestion[] = [
     etapa: 'Fundamental I',
     disciplina: 'Saudações',
     contextoVideo:
-      'No vídeo "Saudações e Cumprimentos em Libras" (EducaRecife), observe como o contato visual e a expressão facial acompanham cada cumprimento escolar.',
+      'Nos vídeos "Libras - Bom dia" (Incluir Tecnologia) e "Saudações e Cumprimentos em Libras" (EducaRecife), observe o contato visual, a abertura da mão em BOM seguida da letra D em DIA e as expressões faciais do cumprimento.',
     pergunta:
       'Ao chegar à escola e iniciar uma conversa em Libras com um colega surdo que está olhando para o caderno, qual combinação de atitude e sinalização é adequada para cumprimentá-lo com "Bom dia, tudo bem?"?',
     dica: 'Lembre-se do primeiro passo antes de mover as mãos e da função das sobrancelhas em perguntas.',
     opcoes: [
       'Gritar o nome do colega e fazer o sinal de BOM-DIA rapidamente enquanto ele ainda olha para baixo.',
-      'Entrar no campo visual ou tocar levemente no ombro, fazer BOM-DIA com expressão acolhedora e perguntar TUDO-BEM? elevando as sobrancelhas.',
+      'Entrar no campo visual ou tocar levemente no ombro, fazer BOM-DIA com expressão acolhedora e perguntar TUDO-BEM? usando marcação facial interrogativa.',
       'Soletrar letra por letra B-O-M-D-I-A nas costas do colega para chamar a atenção.',
       'Aguardar o sinal de entrada tocar e apenas acenar de longe sem estabelecer contato visual.',
     ],
     correta: 1,
     explicacao:
-      'Como mostrado na videoaula da EducaRecife, a comunicação em Libras depende do campo visual. Estabelecer contato visual primeiro e usar a elevação das sobrancelhas na pergunta TUDO-BEM? respeita a gramática não-manual da língua.',
+      'Como mostrado nas videoaulas de referência, a comunicação em Libras depende do campo visual. Estabelecer contato visual primeiro, sinalizar BOM (mão fechada na boca abrindo para frente) + DIA (letra D) e usar a expressão das sobrancelhas em TUDO-BEM? respeita a gramática da língua.',
     videoApoio: BIBLIOTECA_INICIAL[0].videos[0],
   },
   {
@@ -563,28 +571,29 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
     isSinalComposto: true,
     etapasMovimento: [
       {
-        labelSemSpoiler: 'Etapa 1 de 2 · Mão junto ao queixo',
+        labelSemSpoiler: 'Etapa 1 de 2 · Pinça fechada junto ao queixo/boca abrindo para frente',
         labelCompleta: 'Etapa 1: Sinal de BOM',
         descricao:
-          'A mão aberta (configuração em B) encosta próximo ao queixo e sai suavemente para frente.',
+          'A mão direita inicia fechada com as pontas dos dedos unidas tocando próximo à boca/queixo (não se usa a letra B) e abre suavemente para frente, com a palma voltada para cima.',
       },
       {
-        labelSemSpoiler: 'Etapa 2 de 2 · Arco ascendente no espaço',
+        labelSemSpoiler: 'Etapa 2 de 2 · Letra D cruzando horizontalmente o peito',
         labelCompleta: 'Etapa 2: Sinal de DIA',
         descricao:
-          'Em seguida, a mão com indicador estendido (ou aberta) realiza um arco para cima e para o lado, completando o cumprimento.',
+          'Em seguida, a mão assume a configuração da letra D (indicador estendido para cima e demais dedos unidos ao polegar em círculo), iniciando à frente do lado esquerdo do peito e deslizando horizontalmente até o lado direito.',
       },
     ],
     imagemUrl: '/src/assets/images/sinal_bom_dia_1796723572451.jpg',
     imagemAlt:
-      'Ilustração mostrando mão aberta encostando próximo ao queixo e se movendo suavemente para fora com expressão acolhedora.',
-    configuracaoMao: 'Sinal composto: mão em B (Etapa 1) seguida de mão em D/aberta (Etapa 2).',
-    pontoArticulacao: 'Região do queixo/boca (Etapa 1) e espaço neutro à frente do ombro (Etapa 2).',
+      'Demonstração em 3D do sinal Bom dia em Libras: pinça junto ao queixo/boca abrindo para frente (BOM) seguida da letra D cruzando o peito da esquerda para a direita (DIA).',
+    configuracaoMao:
+      'Sinal composto: pinça fechada que se abre para frente (BOM) seguida da letra D — indicador estendido para cima e círculo nos demais dedos (DIA).',
+    pontoArticulacao: 'Região da boca/queixo (Etapa 1) e frente do peito da esquerda para a direita (Etapa 2).',
     movimento:
-      'Sequência em dois tempos: primeiro a saída suave a partir do queixo e, logo depois, o arco indicando o período da manhã.',
+      'Sequência em dois tempos fiéis ao vídeo de referência: abertura dos dedos saindo do queixo/boca (BOM) e deslocamento horizontal da letra D cruzando da esquerda do peito até o lado direito (DIA).',
     expressaoNaoManual: 'Sorriso aberto e contato visual direcionado ao interlocutor.',
     contextoUso:
-      'Por ser um sinal composto (BOM + DIA), o movimento sequencial mostra exatamente a passagem da 1ª para a 2ª parte.',
+      'Sinal composto clássico (BOM + DIA), conforme demonstrado no vídeo de referência do canal Incluir Tecnologia: atenção para abrir a mão a partir da pinça junto à boca, e não usar a letra B.',
     distratores: ['Desculpa', 'Biblioteca', 'Até amanhã'],
     videoApoio: BIBLIOTECA_INICIAL[0].videos[0],
   },
@@ -593,33 +602,35 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
     sinalNome: 'Tudo bem?',
     categoria: 'Saudações e Cortesia',
     etapa: 'Fundamental I',
-    isSinalComposto: false,
+    isSinalComposto: true,
     etapasMovimento: [
       {
-        labelSemSpoiler: 'Etapa 1 de 2 · Posição inicial no peito',
-        labelCompleta: 'Etapa 1: Configuração positiva',
+        labelSemSpoiler: 'Etapa 1 de 2 · Mão junto à boca abrindo para frente',
+        labelCompleta: 'Etapa 1: Sinal de BOM / TUDO',
         descricao:
-          'A mão fechada com o polegar para cima posiciona-se no espaço neutro à frente do peito.',
+          'A mão parte com as pontas dos dedos reunidas junto à boca/queixo e abre para frente com a palma voltada para cima.',
       },
       {
-        labelSemSpoiler: 'Etapa 2 de 2 · Movimento + sobrancelhas',
-        labelCompleta: 'Etapa 2: Entonação interrogativa',
+        labelSemSpoiler: 'Etapa 2 de 2 · Polegar para cima + expressão interrogativa',
+        labelCompleta: 'Etapa 2: Confirmação com entonação facial',
         descricao:
-          'Ocorre um leve movimento para cima e para frente acompanhado da elevação das sobrancelhas.',
+          'Em seguida, fecha-se a mão com o polegar estendido para cima no espaço neutro à frente do peito, acompanhada de elevação/franzimento de sobrancelhas em tom de pergunta.',
       },
     ],
     imagemUrl: '/src/assets/images/sinal_tudo_bem_1796723573827.jpg',
     imagemAlt:
-      'Ilustração mostrando mão fechada com polegar levantado na altura do peito, movimento leve e sobrancelhas arqueadas em sinal de pergunta.',
-    configuracaoMao: 'Mão fechada com o polegar estendido para cima (sinal de positivo/bem).',
-    pontoArticulacao: 'Espaço neutro à frente do peito.',
-    movimento: 'Pequeno movimento firme para cima ou à frente, acompanhando a entonação visual.',
+      'Demonstração em 3D de Tudo bem?: abertura da mão junto à boca seguida de polegar levantado na altura do peito com sobrancelhas interrogativas.',
+    configuracaoMao:
+      'Sequência em dois tempos: pontas unidas abrindo a partir da boca/queixo (BOM) seguidas de punho fechado com o polegar estendido para cima.',
+    pontoArticulacao: 'Região da boca/queixo (Etapa 1) e espaço neutro à frente do peito (Etapa 2).',
+    movimento:
+      'Abertura frontal partindo da boca/queixo seguida de leve movimento afirmativo com o polegar erguido.',
     expressaoNaoManual:
-      'Sobrancelhas levemente levantadas quando é pergunta ("Tudo bem?"); sorriso tranquilo quando é resposta ("Tudo bem!").',
+      'Sobrancelhas arqueadas/franzidas quando é pergunta ("Tudo bem?"); sorriso tranquilo e aceno leve quando é resposta ("Tudo bem!").',
     contextoUso:
-      'Perfeito para demonstrar à turma como a expressão facial muda uma frase de afirmação para pergunta sem mudar o sinal manual.',
+      'Demonstra à turma como a mesma base manual (BOM + positivo) muda de pergunta para resposta apenas pela expressão facial.',
     distratores: ['Obrigado(a)', 'Por favor', 'Sala de aula'],
-    videoApoio: BIBLIOTECA_INICIAL[0].videos[1],
+    videoApoio: BIBLIOTECA_INICIAL[0].videos[2],
   },
   {
     id: 'sign-obrigado',
@@ -629,28 +640,29 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
     isSinalComposto: false,
     etapasMovimento: [
       {
-        labelSemSpoiler: 'Etapa 1 de 2 · Contato na testa',
-        labelCompleta: 'Etapa 1: Toque na testa',
-        descricao: 'As pontas dos dedos da mão plana tocam suavemente o centro da testa.',
+        labelSemSpoiler: 'Etapa 1 de 2 · Pontas dos dedos na testa',
+        labelCompleta: 'Etapa 1: Contato na testa',
+        descricao:
+          'As pontas dos dedos da mão plana aberta (palma voltada para si) tocam suavemente o centro da testa.',
       },
       {
-        labelSemSpoiler: 'Etapa 2 de 2 · Arco para frente',
+        labelSemSpoiler: 'Etapa 2 de 2 · Arco da testa para frente',
         labelCompleta: 'Etapa 2: Direcionamento cordial',
         descricao:
-          'A mão descreve um arco suave da testa em direção ao interlocutor, com leve inclinação de cabeça.',
+          'A mão descreve um arco suave da testa para frente e levemente para baixo em direção ao interlocutor, acompanhado de leve inclinação afirmativa de cabeça.',
       },
     ],
     imagemUrl: '/src/assets/images/sinal_obrigado_1796723574487.jpg',
     imagemAlt:
-      'Ilustração mostrando mão aberta com pontas dos dedos tocando a testa e se deslocando para frente em direção ao interlocutor.',
-    configuracaoMao: 'Mão plana aberta com dedos juntos.',
+      'Demonstração mostrando mão aberta com pontas dos dedos tocando a testa e se deslocando para frente em direção ao interlocutor.',
+    configuracaoMao: 'Mão plana aberta com dedos juntos e estendidos.',
     pontoArticulacao: 'Centro da testa.',
-    movimento: 'Deslocamento suave da testa para frente, em direção à pessoa com quem se fala.',
+    movimento: 'Deslocamento suave em arco da testa para frente, em direção à pessoa com quem se fala.',
     expressaoNaoManual: 'Expressão cordial e leve inclinação afirmativa de cabeça.',
     contextoUso:
       'Usado ao agradecer a um colega ou professor após receber ajuda, material ou resposta durante a aula.',
     distratores: ['Bom dia', 'Escola', 'Ajuda'],
-    videoApoio: BIBLIOTECA_INICIAL[0].videos[0],
+    videoApoio: BIBLIOTECA_INICIAL[0].videos[1],
   },
   {
     id: 'sign-por-favor',
@@ -660,28 +672,31 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
     isSinalComposto: false,
     etapasMovimento: [
       {
-        labelSemSpoiler: 'Etapa 1 de 2 · Palmas unidas ao centro',
+        labelSemSpoiler: 'Etapa 1 de 2 · Palmas unidas ao centro do peito',
         labelCompleta: 'Etapa 1: União das mãos',
-        descricao: 'As duas mãos abertas unem-se palma a palma na altura do centro do peito.',
+        descricao:
+          'As duas mãos abertas e espalmadas unem-se palma a palma na altura do centro do peito, com os dedos apontando para cima.',
       },
       {
-        labelSemSpoiler: 'Etapa 2 de 2 · Oscilação cordial',
-        labelCompleta: 'Etapa 2: Movimento suave para frente',
+        labelSemSpoiler: 'Etapa 2 de 2 · Movimento cordial em direção ao corpo',
+        labelCompleta: 'Etapa 2: Gesto suave de pedido',
         descricao:
-          'As mãos unidas fazem um pequeno deslocamento cordial para frente e para baixo.',
+          'As mãos unidas fazem um pequeno movimento suave puxando levemente em direção ao peito, com expressão educada de pedido.',
       },
     ],
     imagemUrl: '/src/assets/images/sinal_por_favor_1796723574451.jpg',
     imagemAlt:
-      'Ilustração mostrando as duas mãos espalmadas unidas palma a palma na altura do peito com movimento suave.',
-    configuracaoMao: 'Ambas as mãos abertas, com palmas unidas uma de frente para a outra.',
+      'Demonstração mostrando as duas mãos espalmadas unidas palma a palma na altura do peito com movimento suave cordial.',
+    configuracaoMao: 'Ambas as mãos planas abertas, com palmas unidas uma de frente para a outra.',
     pontoArticulacao: 'À frente do centro do peito.',
-    movimento: 'Pequeno movimento suave para baixo/frente ou leve oscilação cordial das mãos unidas.',
-    expressaoNaoManual: 'Expressão serena e educada, com olhar atento ao colega.',
+    movimento:
+      'Pequeno movimento suave puxando as mãos unidas em direção ao corpo, acompanhado de feição polida.',
+    expressaoNaoManual:
+      'Expressão serena, educada e de solicitação cortês — sem essa marcação facial, o gesto perde o tom de pedido.',
     contextoUso:
       'Fundamental nos combinados de sala de aula ao pedir um material emprestado ou solicitar licença para passar.',
     distratores: ['Tudo bem?', 'Fração', 'Biblioteca'],
-    videoApoio: BIBLIOTECA_INICIAL[0].videos[1],
+    videoApoio: BIBLIOTECA_INICIAL[0].videos[2],
   },
   {
     id: 'sign-escola',
@@ -691,27 +706,28 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
     isSinalComposto: true,
     etapasMovimento: [
       {
-        labelSemSpoiler: 'Etapa 1 de 2 · Mãos em ângulo superior',
+        labelSemSpoiler: 'Etapa 1 de 2 · Mãos em ângulo superior (telhado)',
         labelCompleta: 'Etapa 1: Sinal de CASA',
         descricao:
-          'As duas mãos abertas encostam as pontas dos dedos formando um telhado angular à frente do peito.',
+          'As duas mãos abertas encostam as pontas dos dedos formando um telhado angular à frente do peito/ombros.',
       },
       {
-        labelSemSpoiler: 'Etapa 2 de 2 · Palmas abertas inferiores',
+        labelSemSpoiler: 'Etapa 2 de 2 · Palmas para cima abrindo como livro',
         labelCompleta: 'Etapa 2: Sinal de ESTUDAR',
         descricao:
-          'Em seguida, as mãos descem ao espaço neutro com palmas para cima, abrindo e fechando como um livro.',
+          'Em seguida, as mãos descem ao espaço neutro com palmas voltadas para cima, abrindo e oscilando suavemente como um livro aberto.',
       },
     ],
     imagemUrl: '/src/assets/images/sinal_escola_1796723574569.jpg',
     imagemAlt:
-      'Ilustração mostrando as duas mãos formando um telhado angular acima da altura do peito combinado com gesto de livro aberto.',
-    configuracaoMao: 'Sinal composto: mãos em telhado (Etapa 1) + palmas abertas de livro (Etapa 2).',
+      'Demonstração em 3D mostrando as duas mãos formando um telhado angular (CASA) seguido do gesto de livro aberto (ESTUDAR).',
+    configuracaoMao: 'Sinal composto: mãos em telhado (CASA) + palmas abertas voltadas para cima (ESTUDAR).',
     pontoArticulacao: 'Espaço neutro à frente do tronco e ombros.',
-    movimento: 'Composição sequencial em duas partes: primeiro forma-se a estrutura de abrigo e logo em seguida o gesto de estudo.',
+    movimento:
+      'Composição sequencial em duas partes: primeiro forma-se a estrutura de casa e logo em seguida o gesto de estudo.',
     expressaoNaoManual: 'Expressão neutra/atenta de apresentação de conceito.',
     contextoUso:
-      'Exemplo clássico de sinal composto em Libras (CASA + ESTUDAR): visualizar a animação em 2 etapas evita confundir a ordem dos movimentos.',
+      'Exemplo clássico de sinal composto em Libras (CASA + ESTUDAR, conforme apresentado no episódio Educação I da TV INES); observar em 3D ajuda a distinguir a ordem dos dois movimentos.',
     distratores: ['Por favor', 'Bom dia', 'Obrigado(a)'],
     videoApoio: BIBLIOTECA_INICIAL[2].videos[0],
   },
@@ -723,28 +739,30 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
     isSinalComposto: true,
     etapasMovimento: [
       {
-        labelSemSpoiler: 'Etapa 1 de 2 · Apoio sobre a palma',
+        labelSemSpoiler: 'Etapa 1 de 2 · Punho com polegar apoiado na palma aberta',
         labelCompleta: 'Etapa 1: Posição de apoio',
         descricao:
-          'A mão dominante fechada com polegar levantado repousa sobre a palma aberta da outra mão.',
+          'A mão dominante fechada com polegar levantado repousa sobre a palma aberta (voltada para cima) da outra mão.',
       },
       {
-        labelSemSpoiler: 'Etapa 2 de 2 · Deslocamento direcional',
+        labelSemSpoiler: 'Etapa 2 de 2 · Deslocamento direcional no espaço',
         labelCompleta: 'Etapa 2: Direção do verbo (Eu → Você)',
         descricao:
-          'O conjunto move-se para frente ("eu ajudo você") ou em direção ao corpo ("você me ajuda?").',
+          'O conjunto das duas mãos move-se à frente ("eu ajudo você") ou em direção ao próprio corpo ("você me ajuda?").',
       },
     ],
     imagemUrl: '/src/assets/images/sinal_ajuda_1796723574940.jpg',
     imagemAlt:
-      'Ilustração mostrando uma mão fechada com polegar para cima apoiada sobre a palma aberta da outra mão movendo-se para frente.',
-    configuracaoMao: 'Mão dominante fechada com polegar levantado apoiada sobre a palma aberta da mão de apoio.',
+      'Demonstração mostrando uma mão fechada com polegar para cima apoiada sobre a palma aberta da outra mão movendo-se para frente.',
+    configuracaoMao:
+      'Mão dominante fechada com polegar levantado apoiada sobre a palma aberta da mão de apoio.',
     pontoArticulacao: 'Espaço neutro à frente do peito.',
     movimento:
       'Movimento direcional conjunto em duas fases: apoio inicial seguido de deslocamento para frente ou para si.',
-    expressaoNaoManual: 'Olhar colaborativo; sobrancelhas arqueadas quando usado como pedido ("Pode me ajudar?").',
+    expressaoNaoManual:
+      'Olhar colaborativo; sobrancelhas arqueadas quando usado como pedido ("Pode me ajudar?").',
     contextoUso:
-      'Mostra aos estudantes a direcionalidade verbal da Libras: ver o movimento completo ajuda a entender que a direção muda quem ajuda quem.',
+      'Mostra aos estudantes a direcionalidade verbal da Libras: ver o movimento em 3D ajuda a entender que a trajetória indica quem ajuda quem.',
     distratores: ['Tudo bem?', 'Escola', 'Bom dia'],
     videoApoio: BIBLIOTECA_INICIAL[2].videos[0],
   },

@@ -1,580 +1,428 @@
-import { useEffect, useState } from 'react';
-import { Gauge, Pause, Play, ZoomIn, ZoomOut } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import {
+  Box,
+  Compass,
+  Eye,
+  Gauge,
+  Hand,
+  Pause,
+  Play,
+  RotateCcw,
+  Route,
+  ZoomIn,
+} from 'lucide-react';
 import type { SignPracticeItem } from '../types/entresinais';
-import { ArticulatedArm, VolumetricHand } from './SigningAvatarSvg';
+import { createInterpreterRig } from '../lib/libras3d/interpreterRig';
+import { sampleSignPose } from '../lib/libras3d/signPoses';
 
 interface SignMotionPlayerProps {
   item: SignPracticeItem;
   hideLabelSpoiler?: boolean;
 }
 
-export type HandShapeId =
-  | 'B_PALM'
-  | 'B_BACK'
-  | 'D_INDEX'
-  | 'FIST_THUMB'
-  | 'OPEN_PALM_UP'
-  | 'BOOK_HALF';
+type CameraPresetId = 'geral' | 'foco' | 'lateral';
 
-function easeInOut(t: number): number {
-  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-interface FingerCueSummary {
-  shape: HandShapeId;
-  legenda: string;
-}
+const CAMERA_PRESETS: Record<
+  CameraPresetId,
+  { pos: [number, number, number]; target: [number, number, number]; label: string }
+> = {
+  geral: {
+    pos: [0, 1.41, 1.48],
+    target: [0, 1.34, 0.14],
+    label: 'Frente',
+  },
+  foco: {
+    pos: [0.02, 1.4, 1.02],
+    target: [0, 1.35, 0.22],
+    label: 'Foco mãos/rosto',
+  },
+  lateral: {
+    pos: [0.7, 1.42, 1.06],
+    target: [0, 1.33, 0.2],
+    label: 'Ângulo 3/4',
+  },
+};
 
 export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionPlayerProps) {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+
   const [isPlaying, setIsPlaying] = useState(
     () => !document.body.classList.contains('reduce-motion')
   );
   const [slowMode, setSlowMode] = useState(false);
-  const [focusZoom, setFocusZoom] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('geral');
+  const [showTrajectory, setShowTrajectory] = useState(true);
+  const [webglError, setWebglError] = useState<string | null>(null);
 
+  const [activeStepIdx, setActiveStepIdx] = useState<0 | 1>(0);
+  const [fingerLegend, setFingerLegend] = useState<string>(
+    () => sampleSignPose(item.id, 0.12).fingerLegend
+  );
+
+  // Refs sincronizados para o loop WebGL rodar sem recriar cena ao trocar sinal ou estado de UI
+  const itemIdRef = useRef(item.id);
+  const isPlayingRef = useRef(isPlaying);
+  const slowModeRef = useRef(slowMode);
+  const showTrajectoryRef = useRef(showTrajectory);
+  const progressRef = useRef(0);
+  const stepIdxRef = useRef<0 | 1>(0);
+  const legendRef = useRef(fingerLegend);
+  const desiredCameraRef = useRef<{
+    active: boolean;
+    pos: THREE.Vector3;
+    target: THREE.Vector3;
+  }>({
+    active: false,
+    pos: new THREE.Vector3(...CAMERA_PRESETS.geral.pos),
+    target: new THREE.Vector3(...CAMERA_PRESETS.geral.target),
+  });
+
+  itemIdRef.current = item.id;
+  isPlayingRef.current = isPlaying;
+  slowModeRef.current = slowMode;
+  showTrajectoryRef.current = showTrajectory;
+
+  // Ao trocar de sinal, reinicia progresso de reprodução suavemente
   useEffect(() => {
-    setProgress(0);
+    progressRef.current = 0;
+    stepIdxRef.current = 0;
+    const initial = sampleSignPose(item.id, 0);
+    setActiveStepIdx(0);
+    setFingerLegend(initial.fingerLegend);
+    legendRef.current = initial.fingerLegend;
+    if (progressBarRef.current) {
+      progressBarRef.current.style.width = '0%';
+    }
     setIsPlaying(!document.body.classList.contains('reduce-motion'));
   }, [item.id]);
 
-  useEffect(() => {
-    if (!isPlaying) return;
-    let rafId = 0;
-    let lastTime = performance.now();
-    const cycleMs = slowMode ? 6800 : 3800;
+  // Atualiza alvo suave de câmera ao escolher preset
+  const applyPreset = (preset: CameraPresetId) => {
+    setCameraPreset(preset);
+    const cfg = CAMERA_PRESETS[preset];
+    desiredCameraRef.current.pos.set(...cfg.pos);
+    desiredCameraRef.current.target.set(...cfg.target);
+    desiredCameraRef.current.active = true;
+  };
 
-    const tick = (now: number) => {
-      const dt = now - lastTime;
-      lastTime = now;
-      setProgress((prev) => (prev + dt / cycleMs) % 1);
-      rafId = requestAnimationFrame(tick);
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: 'high-performance',
+        alpha: false,
+      });
+    } catch {
+      setWebglError('Seu navegador não disponibilizou contexto WebGL 3D neste momento.');
+      return;
+    }
+
+    const gl = renderer.getContext();
+    const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererString = debugExt
+      ? String(gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL) || '')
+      : '';
+    const isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(
+      rendererString
+    );
+
+    const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const initW = Math.max(container.clientWidth, 320);
+    const initH = Math.max(container.clientHeight, 240);
+
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(initW, initH);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.04;
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.touchAction = 'none';
+    container.replaceChildren(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x122740);
+    scene.fog = new THREE.Fog(0x122740, 3.2, 6.2);
+
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.65;
+    roomEnv.dispose();
+    pmremGenerator.dispose();
+
+    const camera = new THREE.PerspectiveCamera(34, initW / initH, 0.1, 20);
+    camera.position.set(...CAMERA_PRESETS.geral.pos);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(...CAMERA_PRESETS.geral.target);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.enablePan = false;
+    controls.minDistance = 0.58;
+    controls.maxDistance = 1.95;
+    controls.minPolarAngle = Math.PI * 0.22;
+    controls.maxPolarAngle = Math.PI * 0.64;
+    controls.minAzimuthAngle = -Math.PI * 0.48;
+    controls.maxAzimuthAngle = Math.PI * 0.48;
+    controls.update();
+
+    const handleControlStart = () => {
+      desiredCameraRef.current.active = false;
+    };
+    controls.addEventListener('start', handleControlStart);
+
+    // Iluminação de estúdio em 3 pontos para destacar relevo dos dedos e rosto
+    const hemiLight = new THREE.HemisphereLight(0xd4e8ff, 0x102238, 0.72);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xfff4e6, 1.85);
+    keyLight.position.set(1.3, 2.4, 2.2);
+    if (!isSoftwareGl) {
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.camera.near = 0.5;
+      keyLight.shadow.camera.far = 6;
+      keyLight.shadow.camera.left = -1.1;
+      keyLight.shadow.camera.right = 1.1;
+      keyLight.shadow.camera.top = 1.2;
+      keyLight.shadow.camera.bottom = -0.8;
+      keyLight.shadow.bias = -0.0004;
+      keyLight.shadow.normalBias = 0.02;
+    }
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x7cc4ff, 0.9);
+    rimLight.position.set(-1.4, 1.9, -1.5);
+    scene.add(rimLight);
+
+    // Chão de estúdio discreto
+    const floorGeo = new THREE.CircleGeometry(2.2, 48);
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0x0f2136,
+      roughness: 0.92,
+      metalness: 0.04,
+    });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0.72;
+    floor.receiveShadow = !isSoftwareGl;
+    scene.add(floor);
+
+    const rig = createInterpreterRig();
+    scene.add(rig.root);
+
+    // ResizeObserver mantém aspect ratio perfeito em desktop, mobile e split views
+    const resizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const w = Math.max(Math.round(entry.contentRect.width), 240);
+      const h = Math.max(Math.round(entry.contentRect.height), 180);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+    resizeObserver.observe(container);
+
+    // Sincronização compatível com Software GL / SwiftShader (evita acúmulo de frames)
+    const gl2 = gl as WebGL2RenderingContext;
+    const hasFence = isSoftwareGl && typeof gl2.fenceSync === 'function';
+    let pendingTimeoutId: ReturnType<typeof setTimeout> | null = null;
+    const afterDraw = (cb: FrameRequestCallback) => {
+      if (!hasFence) {
+        rafId = requestAnimationFrame(cb);
+        return;
+      }
+      const sync = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl2.flush();
+      const poll = () => {
+        if (disposed) {
+          if (sync) gl2.deleteSync(sync);
+          return;
+        }
+        if (sync && gl2.clientWaitSync(sync, 0, 0) === gl2.TIMEOUT_EXPIRED) {
+          pendingTimeoutId = setTimeout(poll, 4);
+        } else {
+          if (sync) gl2.deleteSync(sync);
+          rafId = requestAnimationFrame(cb);
+        }
+      };
+      pendingTimeoutId = setTimeout(poll, 0);
     };
 
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, slowMode]);
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglError('Contexto gráfico 3D pausado pelo navegador. Recarregue ou reabra o painel.');
+    };
+    const handleContextRestored = () => {
+      setWebglError(null);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
-  const activeStepIdx = progress < 0.5 ? 0 : 1;
-  const localT = easeInOut(activeStepIdx === 0 ? progress * 2 : (progress - 0.5) * 2);
+    let rafId = 0;
+    let disposed = false;
+    let lastTime = performance.now();
+    let lastUiSync = 0;
+
+    const animate = (now: number) => {
+      if (disposed) return;
+
+      const dtMs = Math.min(now - lastTime, 100);
+      lastTime = now;
+
+      if (isPlayingRef.current) {
+        const cycleMs = slowModeRef.current ? 6800 : 3900;
+        progressRef.current = (progressRef.current + dtMs / cycleMs) % 1;
+      }
+
+      const p = progressRef.current;
+      const isBlinking = p > 0.44 && p < 0.47;
+      const pose = sampleSignPose(itemIdRef.current, p);
+      rig.applyPose(pose, isBlinking, showTrajectoryRef.current);
+
+      // Transição suave de câmera quando o usuário clica num preset
+      if (desiredCameraRef.current.active) {
+        const alpha = Math.min(1, dtMs * 0.0085);
+        camera.position.lerp(desiredCameraRef.current.pos, alpha);
+        controls.target.lerp(desiredCameraRef.current.target, alpha);
+        if (
+          camera.position.distanceTo(desiredCameraRef.current.pos) < 0.004 &&
+          controls.target.distanceTo(desiredCameraRef.current.target) < 0.004
+        ) {
+          desiredCameraRef.current.active = false;
+        }
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+
+      // Atualiza barra DOM diretamente e sincroniza texto React somente quando muda ou a ~12fps
+      if (progressBarRef.current) {
+        progressBarRef.current.style.width = `${Math.round(p * 100)}%`;
+      }
+      if (now - lastUiSync > 80) {
+        lastUiSync = now;
+        if (stepIdxRef.current !== pose.stepIdx) {
+          stepIdxRef.current = pose.stepIdx;
+          setActiveStepIdx(pose.stepIdx);
+        }
+        if (legendRef.current !== pose.fingerLegend) {
+          legendRef.current = pose.fingerLegend;
+          setFingerLegend(pose.fingerLegend);
+        }
+      }
+
+      afterDraw(animate);
+    };
+
+    rafId = requestAnimationFrame(animate);
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      if (pendingTimeoutId !== null) clearTimeout(pendingTimeoutId);
+      resizeObserver.disconnect();
+      controls.removeEventListener('start', handleControlStart);
+      controls.dispose();
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
+      rig.dispose();
+      floorGeo.dispose();
+      floorMat.dispose();
+      envRT.dispose();
+      renderer.dispose();
+      container.replaceChildren();
+    };
+  }, []);
+
   const activeStep = item.etapasMovimento[activeStepIdx] || item.etapasMovimento[0];
 
-  // Piscar natural suave do personagem a cada ciclo
-  const isBlinking = progress > 0.44 && progress < 0.47;
-
-  const jumpToStep = (idx: number) => {
+  const jumpToStep = (idx: 0 | 1) => {
     setIsPlaying(false);
-    setProgress(idx === 0 ? 0.25 : 0.78);
+    const targetProgress = idx === 0 ? 0.25 : 0.78;
+    progressRef.current = targetProgress;
+    stepIdxRef.current = idx;
+    setActiveStepIdx(idx);
+    const pose = sampleSignPose(item.id, targetProgress);
+    setFingerLegend(pose.fingerLegend);
+    legendRef.current = pose.fingerLegend;
+    if (progressBarRef.current) {
+      progressBarRef.current.style.width = `${Math.round(targetProgress * 100)}%`;
+    }
   };
-
-  const getFingerCue = (): FingerCueSummary => {
-    if (item.id === 'sign-bom-dia') {
-      return activeStepIdx === 0
-        ? { shape: 'B_PALM', legenda: '4 dedos retos unidos + polegar dobrado' }
-        : { shape: 'D_INDEX', legenda: 'Indicador estendido (D); 3 dedos fechados' };
-    }
-    if (item.id === 'sign-escola') {
-      return activeStepIdx === 0
-        ? { shape: 'B_PALM', legenda: 'Ambas as mãos abertas em B tocando as pontas' }
-        : { shape: 'BOOK_HALF', legenda: 'Palmas para cima abrindo como livro' };
-    }
-    if (item.id === 'sign-ajuda') {
-      return activeStepIdx === 0
-        ? { shape: 'FIST_THUMB', legenda: 'Punho fechado + polegar ereto na palma aberta' }
-        : { shape: 'OPEN_PALM_UP', legenda: 'Mão de apoio horizontal sob o punho' };
-    }
-    if (item.id === 'sign-tudo-bem') {
-      return { shape: 'FIST_THUMB', legenda: '4 dedos fechados + polegar para cima' };
-    }
-    if (item.id === 'sign-obrigado') {
-      return { shape: 'B_PALM', legenda: 'Mão plana (4 dedos unidos) partindo da testa' };
-    }
-    return { shape: 'B_PALM', legenda: 'Duas mãos planas com palmas unidas' };
-  };
-
-  const fingerCue = getFingerCue();
-
-  // Coordenadas dos ombros do intérprete
-  const L_SHOULDER = { x: 112, y: 174 };
-  const R_SHOULDER = { x: 248, y: 174 };
-
-  const renderAvatarArmsAndHands = () => {
-    if (item.id === 'sign-bom-dia') {
-      // Braço esquerdo em repouso natural junto ao corpo
-      const leftRest = (
-        <ArticulatedArm
-          shoulderX={L_SHOULDER.x}
-          shoulderY={L_SHOULDER.y}
-          wristX={116}
-          wristY={254}
-          elbowOffsetX={-16}
-          elbowOffsetY={24}
-        />
-      );
-
-      if (activeStepIdx === 0) {
-        const hx = lerp(184, 232, localT);
-        const hy = lerp(136, 154, localT);
-        return (
-          <g>
-            {leftRest}
-            {/* Ponto de referência no queixo */}
-            <circle
-              cx="180"
-              cy="128"
-              r={lerp(9, 3, localT)}
-              fill="#F0B85C"
-              opacity={1 - localT * 0.65}
-            />
-            <path
-              d="M 184 134 Q 210 138 236 156"
-              fill="none"
-              stroke="#60A5FA"
-              strokeWidth="3"
-              strokeDasharray="5 5"
-            />
-            <polygon points="238,158 227,150 231,161" fill="#60A5FA" />
-            <ArticulatedArm
-              shoulderX={R_SHOULDER.x}
-              shoulderY={R_SHOULDER.y}
-              wristX={hx + 4}
-              wristY={hy + 14}
-              elbowOffsetX={28}
-              elbowOffsetY={26}
-            />
-            <VolumetricHand
-              shape="B_PALM"
-              x={hx}
-              y={hy}
-              rotation={lerp(-22, 8, localT)}
-              scale={0.96}
-            />
-          </g>
-        );
-      }
-
-      // Etapa 2: Arco em D (indicador estendido)
-      const angle = lerp(2.25, 0.72, localT);
-      const hx = 212 + Math.cos(angle) * 50;
-      const hy = 166 - Math.sin(angle) * 54;
-      return (
-        <g>
-          {leftRest}
-          <path
-            d="M 184 126 Q 232 94 260 136"
-            fill="none"
-            stroke="#5EEAD4"
-            strokeWidth="3"
-            strokeDasharray="5 5"
-          />
-          <polygon points="262,140 253,129 264,128" fill="#5EEAD4" />
-          <ArticulatedArm
-            shoulderX={R_SHOULDER.x}
-            shoulderY={R_SHOULDER.y}
-            wristX={hx + 2}
-            wristY={hy + 14}
-            elbowOffsetX={28}
-            elbowOffsetY={30}
-          />
-          <VolumetricHand
-            shape="D_INDEX"
-            x={hx}
-            y={hy}
-            rotation={lerp(-10, 14, localT)}
-            scale={0.98}
-          />
-        </g>
-      );
-    }
-
-    if (item.id === 'sign-escola') {
-      if (activeStepIdx === 0) {
-        const gap = lerp(12, 0, localT);
-        const lx = 158 - gap * 0.6;
-        const rx = 202 + gap * 0.6;
-        const hy = 144 + gap * 0.3;
-        return (
-          <g>
-            <path
-              d={`M ${138 - gap} 154 L 178 ${118 + gap * 0.4}`}
-              fill="none"
-              stroke="#60A5FA"
-              strokeWidth="2.8"
-              strokeDasharray="4 4"
-            />
-            <path
-              d={`M ${222 + gap} 154 L 182 ${118 + gap * 0.4}`}
-              fill="none"
-              stroke="#60A5FA"
-              strokeWidth="2.8"
-              strokeDasharray="4 4"
-            />
-            <ArticulatedArm
-              shoulderX={L_SHOULDER.x}
-              shoulderY={L_SHOULDER.y}
-              wristX={lx - 10}
-              wristY={hy + 14}
-              elbowOffsetX={-24}
-              elbowOffsetY={24}
-            />
-            <ArticulatedArm
-              shoulderX={R_SHOULDER.x}
-              shoulderY={R_SHOULDER.y}
-              wristX={rx + 10}
-              wristY={hy + 14}
-              elbowOffsetX={24}
-              elbowOffsetY={24}
-            />
-            <VolumetricHand shape="B_PALM" x={lx} y={hy} rotation={42} scale={0.92} />
-            <VolumetricHand shape="B_PALM" x={rx} y={hy} rotation={-42} scale={0.92} mirror />
-          </g>
-        );
-      }
-
-      const dropY = lerp(148, 184, Math.min(1, localT * 1.4));
-      const openPulse = Math.sin(localT * Math.PI * 2) * 0.8;
-      return (
-        <g>
-          <path d="M 180 132 L 180 166" fill="none" stroke="#5EEAD4" strokeWidth="3" strokeDasharray="4 4" />
-          <polygon points="180,170 174,160 186,160" fill="#5EEAD4" />
-          <ArticulatedArm
-            shoulderX={L_SHOULDER.x}
-            shoulderY={L_SHOULDER.y}
-            wristX={152}
-            wristY={dropY + 6}
-            elbowOffsetX={-24}
-            elbowOffsetY={22}
-          />
-          <ArticulatedArm
-            shoulderX={R_SHOULDER.x}
-            shoulderY={R_SHOULDER.y}
-            wristX={208}
-            wristY={dropY + 6}
-            elbowOffsetX={24}
-            elbowOffsetY={22}
-          />
-          <VolumetricHand shape="BOOK_HALF" x={165} y={dropY} rotation={-8} scale={0.95} bookOpenT={openPulse} />
-          <VolumetricHand shape="BOOK_HALF" x={195} y={dropY} rotation={8} scale={0.95} mirror bookOpenT={openPulse} />
-        </g>
-      );
-    }
-
-    if (item.id === 'sign-ajuda') {
-      const forwardShift = activeStepIdx === 0 ? lerp(-6, 0, localT) : lerp(0, 30, localT);
-      const yShift = activeStepIdx === 0 ? lerp(6, 0, localT) : lerp(0, -10, localT);
-      return (
-        <g>
-          <path d="M 182 178 L 234 158" fill="none" stroke="#5EEAD4" strokeWidth="3" strokeDasharray="5 5" />
-          <polygon points="239,156 228,155 232,164" fill="#5EEAD4" />
-          <ArticulatedArm
-            shoulderX={L_SHOULDER.x}
-            shoulderY={L_SHOULDER.y}
-            wristX={160 + forwardShift}
-            wristY={190 + yShift}
-            elbowOffsetX={-24}
-            elbowOffsetY={22}
-          />
-          <ArticulatedArm
-            shoulderX={R_SHOULDER.x}
-            shoulderY={R_SHOULDER.y}
-            wristX={192 + forwardShift}
-            wristY={176 + yShift}
-            elbowOffsetX={24}
-            elbowOffsetY={22}
-          />
-          <VolumetricHand shape="OPEN_PALM_UP" x={176 + forwardShift} y={186 + yShift} scale={0.94} />
-          <VolumetricHand shape="FIST_THUMB" x={180 + forwardShift} y={164 + yShift} scale={0.9} />
-        </g>
-      );
-    }
-
-    if (item.id === 'sign-obrigado') {
-      const hx = activeStepIdx === 0 ? lerp(198, 180, localT) : lerp(180, 228, localT);
-      const hy = activeStepIdx === 0 ? lerp(98, 76, localT) : lerp(76, 136, localT);
-      return (
-        <g>
-          <ArticulatedArm
-            shoulderX={L_SHOULDER.x}
-            shoulderY={L_SHOULDER.y}
-            wristX={116}
-            wristY={254}
-            elbowOffsetX={-16}
-            elbowOffsetY={24}
-          />
-          {activeStepIdx === 0 && (
-            <circle cx="180" cy="74" r={lerp(4, 10, localT)} fill="#F0B85C" opacity={localT * 0.75} />
-          )}
-          <path d="M 180 74 Q 214 92 230 136" fill="none" stroke="#60A5FA" strokeWidth="3" strokeDasharray="5 5" />
-          <polygon points="232,141 224,132 234,130" fill="#60A5FA" />
-          <ArticulatedArm
-            shoulderX={R_SHOULDER.x}
-            shoulderY={R_SHOULDER.y}
-            wristX={hx + 8}
-            wristY={hy + 14}
-            elbowOffsetX={28}
-            elbowOffsetY={24}
-          />
-          <VolumetricHand
-            shape={activeStepIdx === 0 ? 'B_BACK' : 'B_PALM'}
-            x={hx}
-            y={hy}
-            rotation={activeStepIdx === 0 ? -15 : lerp(-15, 22, localT)}
-            scale={0.94}
-          />
-        </g>
-      );
-    }
-
-    if (item.id === 'sign-tudo-bem') {
-      const pulse = activeStepIdx === 0 ? 0 : Math.sin(localT * Math.PI) * -14;
-      return (
-        <g>
-          <ArticulatedArm
-            shoulderX={L_SHOULDER.x}
-            shoulderY={L_SHOULDER.y}
-            wristX={116}
-            wristY={254}
-            elbowOffsetX={-16}
-            elbowOffsetY={24}
-          />
-          <path d="M 180 176 L 180 134" fill="none" stroke="#60A5FA" strokeWidth="3" strokeDasharray="5 5" />
-          <polygon points="180,128 174,138 186,138" fill="#60A5FA" />
-          <ArticulatedArm
-            shoulderX={R_SHOULDER.x}
-            shoulderY={R_SHOULDER.y}
-            wristX={192}
-            wristY={182 + pulse}
-            elbowOffsetX={26}
-            elbowOffsetY={24}
-          />
-          <VolumetricHand shape="FIST_THUMB" x={180} y={170 + pulse} scale={1} />
-        </g>
-      );
-    }
-
-    // sign-por-favor
-    const bob = activeStepIdx === 0 ? 0 : Math.sin(localT * Math.PI) * 14;
-    return (
-      <g>
-        <path d="M 180 144 L 180 188" fill="none" stroke="#5EEAD4" strokeWidth="3" strokeDasharray="5 5" />
-        <polygon points="180,194 174,184 186,184" fill="#5EEAD4" />
-        <ArticulatedArm
-          shoulderX={L_SHOULDER.x}
-          shoulderY={L_SHOULDER.y}
-          wristX={164}
-          wristY={176 + bob}
-          elbowOffsetX={-24}
-          elbowOffsetY={22}
-        />
-        <ArticulatedArm
-          shoulderX={R_SHOULDER.x}
-          shoulderY={R_SHOULDER.y}
-          wristX={196}
-          wristY={176 + bob}
-          elbowOffsetX={24}
-          elbowOffsetY={22}
-        />
-        <VolumetricHand shape="B_BACK" x={170} y={168 + bob} rotation={8} scale={0.92} />
-        <VolumetricHand shape="B_BACK" x={190} y={168 + bob} rotation={-8} scale={0.92} mirror />
-      </g>
-    );
-  };
-
-  const eyebrowOffset =
-    item.id === 'sign-tudo-bem' && activeStepIdx === 1 ? -4.5 * localT : 0;
-
-  // Enquadramento estilo Hand Talk: Geral vs Foco nas Mãos e Rosto
-  const activeViewBox = focusZoom ? '42 26 276 207' : '0 0 360 270';
 
   return (
     <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] overflow-hidden">
-      {/* Palco estilo Hand Talk com fundo de contraste e camisa escura para destacar mãos e rosto */}
-      <div className="relative aspect-[4/3] w-full bg-[#10263F]">
-        <svg
-          viewBox={activeViewBox}
-          className="h-full w-full transition-all duration-200"
-          role="img"
-          aria-label={`Personagem intérprete demonstrando o movimento em Libras: ${activeStep.descricao}`}
-        >
-          <defs>
-            <radialGradient id="es-studio-bg" cx="50%" cy="42%" r="65%">
-              <stop offset="0%" stopColor="#264D79" />
-              <stop offset="65%" stopColor="#173454" />
-              <stop offset="100%" stopColor="#0E2238" />
-            </radialGradient>
-
-            <linearGradient id="es-shirt-grad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#1E3C60" />
-              <stop offset="100%" stopColor="#12263F" />
-            </linearGradient>
-
-            <linearGradient id="es-skin-grad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#F0B995" />
-              <stop offset="55%" stopColor="#E4A379" />
-              <stop offset="100%" stopColor="#CF8B62" />
-            </linearGradient>
-
-            <filter id="es-hand-shadow" x="-25%" y="-25%" width="150%" height="150%">
-              <feDropShadow dx="0" dy="3" stdDeviation="2.5" floodColor="#071220" floodOpacity="0.45" />
-            </filter>
-          </defs>
-
-          {/* Cenário de Estúdio com halo luminoso suave atrás do intérprete */}
-          <rect x="0" y="0" width="360" height="270" fill="url(#es-studio-bg)" />
-          <circle cx="180" cy="136" r="108" fill="#3A6FA8" opacity="0.18" />
-
-          {/* Tronco / Camisa polo escura (alto contraste como no Hand Talk) */}
-          <path
-            d="M 102 270 L 106 184 C 108 164 134 156 180 156 C 226 156 252 164 254 184 L 258 270 Z"
-            fill="url(#es-shirt-grad)"
-            stroke="#2D527C"
-            strokeWidth="1.5"
+      {/* Palco WebGL 3D sem backdrop-blur sobre o canvas */}
+      <div className="relative aspect-[4/3] w-full bg-[#122740]">
+        {!webglError ? (
+          <div
+            ref={mountRef}
+            className="h-full w-full cursor-grab active:cursor-grabbing"
+            aria-label={`Modelo 3D interativo da intérprete de Libras demonstrando o sinal: ${activeStep.descricao}`}
           />
-          {/* Gola e carcela polo */}
-          <path d="M 155 157 L 180 183 L 205 157 L 194 152 L 180 165 L 166 152 Z" fill="#2A517D" />
-          <line x1="180" y1="181" x2="180" y2="206" stroke="#2D527C" strokeWidth="2.5" strokeLinecap="round" />
+        ) : (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-center text-white">
+            <Hand className="h-9 w-9 text-[#F0B85C]" aria-hidden="true" />
+            <p className="text-sm font-bold">{webglError}</p>
+            <p className="text-xs text-white/80 max-w-md">{item.configuracaoMao}</p>
+          </div>
+        )}
 
-          {/* Pescoço com sombra sob o queixo */}
-          <rect x="167" y="138" width="26" height="28" rx="10" fill="#CF8B62" />
-          <ellipse cx="180" cy="144" rx="14" ry="5" fill="#9D5E3C" opacity="0.4" />
-
-          {/* Orelhas */}
-          <ellipse cx="137" cy="108" rx="6" ry="11" fill="#CF8B62" stroke="#6A3B21" strokeWidth="1.5" />
-          <ellipse cx="223" cy="108" rx="6" ry="11" fill="#CF8B62" stroke="#6A3B21" strokeWidth="1.5" />
-
-          {/* Cabeça estilizada volumétrica */}
-          <rect
-            x="140"
-            y="58"
-            width="80"
-            height="88"
-            rx="38"
-            fill="url(#es-skin-grad)"
-            stroke="#6A3B21"
-            strokeWidth="1.8"
-          />
-
-          {/* Cabelo moderno estilizado (inspiração amigável estilo app) */}
-          <path
-            d="M 139 98 C 136 62 156 44 182 44 C 208 44 224 62 221 98 C 216 78 202 68 180 68 C 158 68 145 78 139 98 Z"
-            fill="#2B1B14"
-          />
-          <path
-            d="M 154 52 Q 178 40 202 52"
-            fill="none"
-            stroke="#4B3328"
-            strokeWidth="3"
-            strokeLinecap="round"
-            opacity="0.7"
-          />
-
-          {/* Sobrancelhas expressivas */}
-          <path
-            d={`M 152 ${93 + eyebrowOffset} Q 162 ${88 + eyebrowOffset} 171 ${93 + eyebrowOffset}`}
-            fill="none"
-            stroke="#2B1B14"
-            strokeWidth="3.2"
-            strokeLinecap="round"
-          />
-          <path
-            d={`M 189 ${93 + eyebrowOffset} Q 198 ${88 + eyebrowOffset} 208 ${93 + eyebrowOffset}`}
-            fill="none"
-            stroke="#2B1B14"
-            strokeWidth="3.2"
-            strokeLinecap="round"
-          />
-
-          {/* Olhos (com piscar natural) */}
-          {isBlinking ? (
-            <g stroke="#2B1B14" strokeWidth="2.5" strokeLinecap="round">
-              <line x1="156" y1="104" x2="167" y2="104" />
-              <line x1="193" y1="104" x2="204" y2="104" />
-            </g>
-          ) : (
-            <g>
-              <ellipse cx="162" cy="104" rx="5.5" ry="6" fill="#FFFFFF" />
-              <circle cx="162" cy="104" r="3.4" fill="#2A1810" />
-              <circle cx="163.3" cy="102.6" r="1.1" fill="#FFFFFF" />
-
-              <ellipse cx="198" cy="104" rx="5.5" ry="6" fill="#FFFFFF" />
-              <circle cx="198" cy="104" r="3.4" fill="#2A1810" />
-              <circle cx="199.3" cy="102.6" r="1.1" fill="#FFFFFF" />
-            </g>
-          )}
-
-          {/* Nariz sutil e Boca expressiva */}
-          <path d="M 180 105 L 178 115 L 182 116" fill="none" stroke="#9D5E3C" strokeWidth="1.6" strokeLinecap="round" />
-          <path
-            d="M 167 123 Q 180 133 193 123"
-            fill="none"
-            stroke="#6A3B21"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-          />
-
-          {/* Braços articulados e mãos volumétricas */}
-          {renderAvatarArmsAndHands()}
-        </svg>
-
-        {/* Zoom da Configuração de Mão (canto inferior esquerdo, sempre visível fora do SVG crop) */}
-        <div className="absolute bottom-3 left-3 rounded-lg border border-white/25 bg-[#0D2136]/90 p-1.5 backdrop-blur-sm">
-          <p className="text-[10px] font-bold text-[#F0B85C] text-center mb-0.5">
-            Dedos ativos
-          </p>
-          <svg viewBox="0 0 64 62" className="h-12 w-12">
-            <defs>
-              <linearGradient id="es-skin-inset" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#F0B995" />
-                <stop offset="100%" stopColor="#CF8B62" />
-              </linearGradient>
-            </defs>
-            <VolumetricHand
-              shape={fingerCue.shape}
-              x={32}
-              y={40}
-              scale={0.78}
-              skinGradId="es-skin-inset"
-            />
-          </svg>
-        </div>
-
-        {/* Indicador superior */}
-        <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 text-[11px] font-bold">
-          <span className="rounded-md bg-[#0D2136]/85 border border-white/20 px-2.5 py-1 text-white">
+        {/* Barra superior de etapa e velocidade (sem backdrop-blur) */}
+        <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 text-[11px] font-bold">
+          <span className="rounded-md bg-[#0D2136]/92 border border-white/20 px-2.5 py-1 text-white truncate max-w-[72%]">
             {hideLabelSpoiler ? activeStep.labelSemSpoiler : activeStep.labelCompleta}
           </span>
-          <span className="rounded-md bg-[#0D2136]/85 border border-white/20 px-2 py-1 text-[#F0B85C] font-mono tabular-nums">
-            {slowMode ? '0.5x' : '1x'}
+          <span className="inline-flex items-center gap-1 rounded-md bg-[#0D2136]/92 border border-white/20 px-2 py-1 text-[#F0B85C] font-mono tabular-nums shrink-0">
+            <Box className="h-3 w-3" aria-hidden="true" />
+            <span>3D · {slowMode ? '0.5x' : '1x'}</span>
           </span>
         </div>
 
-        {/* Barra de progresso contínua */}
+        {/* Dica de interação orbital discreta no canto inferior */}
+        {!webglError && (
+          <div className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-1.5 rounded-md bg-[#0D2136]/90 border border-white/15 px-2.5 py-1 text-[10px] font-semibold text-white/85">
+            <Compass className="h-3 w-3 text-[#5EEAD4]" aria-hidden="true" />
+            <span>Arraste para girar · Roda do mouse para zoom</span>
+          </div>
+        )}
+
+        {/* Barra contínua de progresso */}
         <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-white/15">
-          <div
-            className="h-full bg-[#F0B85C]"
-            style={{ width: `${Math.round(progress * 100)}%` }}
-          />
+          <div ref={progressBarRef} className="h-full bg-[#F0B85C] w-0" />
         </div>
       </div>
 
-      {/* Controles do Player */}
+      {/* Controles pedagógicos e presets de câmera 3D */}
       <div className="p-3.5 space-y-2.5">
         <p className="text-xs font-bold text-[var(--es-blue-dark)]">
           Dedos nesta etapa:{' '}
-          <span className="font-semibold text-[var(--es-text)]">{fingerCue.legenda}</span>
+          <span className="font-semibold text-[var(--es-text)]">{fingerLegend}</span>
         </p>
         <p className="text-xs text-[var(--es-text)] leading-relaxed">{activeStep.descricao}</p>
 
+        {/* Controles de reprodução + câmera */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setIsPlaying((p) => !p)}
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer whitespace-nowrap"
             >
               {isPlaying ? (
                 <>
@@ -592,56 +440,80 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
             <button
               type="button"
               onClick={() => setSlowMode((s) => !s)}
-              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
+              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap ${
                 slowMode
                   ? 'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-green)]'
                   : 'border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
               }`}
             >
               <Gauge className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{slowMode ? '0.5x' : 'Lento 0.5x'}</span>
+              <span>{slowMode ? '0.5x ativo' : 'Lento 0.5x'}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setFocusZoom((z) => !z)}
-              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
-                focusZoom
+              onClick={() => setShowTrajectory((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap ${
+                showTrajectory
                   ? 'border-[var(--es-blue)] bg-[var(--es-blue-soft)] text-[var(--es-blue-dark)]'
                   : 'border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
               }`}
             >
-              {focusZoom ? (
-                <>
-                  <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Enquadramento geral</span>
-                </>
-              ) : (
-                <>
-                  <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Foco mãos/rosto</span>
-                </>
-              )}
+              <Route className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Trajetória</span>
             </button>
           </div>
 
+          {/* Passos 1 e 2 */}
           <div className="flex items-center gap-1">
-            {item.etapasMovimento.map((step, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => jumpToStep(idx)}
-                className={`rounded-md px-2.5 py-1 text-xs font-bold transition-colors cursor-pointer ${
-                  activeStepIdx === idx
-                    ? 'bg-[var(--es-btn-blue)] text-white'
-                    : 'border border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
-                }`}
-                title={hideLabelSpoiler ? step.labelSemSpoiler : step.labelCompleta}
-              >
-                Etapa {idx + 1}
-              </button>
-            ))}
+            {item.etapasMovimento.map((step, idx) => {
+              const stepIdx = (idx === 0 ? 0 : 1) as 0 | 1;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => jumpToStep(stepIdx)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    activeStepIdx === stepIdx
+                      ? 'bg-[var(--es-btn-blue)] text-white'
+                      : 'border border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+                  }`}
+                  title={hideLabelSpoiler ? step.labelSemSpoiler : step.labelCompleta}
+                >
+                  Etapa {idx + 1}
+                </button>
+              );
+            })}
           </div>
+        </div>
+
+        {/* Presets de Ângulo 3D */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[var(--es-border)]">
+          <span className="text-[11px] font-bold text-[var(--es-muted)] mr-1">Câmera 3D:</span>
+          {(['geral', 'foco', 'lateral'] as CameraPresetId[]).map((presetId) => {
+            const isActive = cameraPreset === presetId;
+            return (
+              <button
+                key={presetId}
+                type="button"
+                onClick={() => applyPreset(presetId)}
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                  isActive
+                    ? 'border-[var(--es-blue)] bg-[var(--es-blue-soft)] text-[var(--es-blue-dark)]'
+                    : 'border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+                }`}
+              >
+                {presetId === 'foco' ? (
+                  <ZoomIn className="h-3 w-3" aria-hidden="true" />
+                ) : presetId === 'lateral' ? (
+                  <Eye className="h-3 w-3" aria-hidden="true" />
+                ) : (
+                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                )}
+                <span>{CAMERA_PRESETS[presetId].label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>

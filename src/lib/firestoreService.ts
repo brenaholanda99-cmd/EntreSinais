@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -271,6 +272,45 @@ export async function updateUserRoleByGestor(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export async function deleteUserAccountByGestor(uid: string): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeToOwnUserAccount(
+  uid: string,
+  onAccountChange: (account: UserAccount | null) => void
+): () => void {
+  const path = `users/${uid}`;
+  return onSnapshot(
+    doc(db, 'users', uid),
+    (snap) => {
+      if (!snap.exists()) {
+        onAccountChange(null);
+        return;
+      }
+      const data = snap.data();
+      onAccountChange({
+        uid: snap.id,
+        email: String(data.email || ''),
+        displayName: String(data.displayName || 'Usuário'),
+        role: data.role as AccountRole,
+        status: data.status as AccountStatus,
+        turmaNome: String(data.turmaNome || ''),
+        etapa: sanitizeUserStage(data.etapa),
+        assignmentId: String(data.assignmentId || ''),
+      });
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.GET, path);
+    }
+  );
 }
 
 export async function listRoleAssignments(): Promise<RoleAssignment[]> {

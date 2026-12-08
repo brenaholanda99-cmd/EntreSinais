@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
+  CheckCircle2,
   Clock,
   Contrast,
   Lock,
@@ -22,7 +23,10 @@ import { ProfessorView } from './components/ProfessorView';
 import { ProjectionModal } from './components/ProjectionModal';
 import { SourcesCatalogSection } from './components/SourcesCatalogSection';
 import { VisitorPreviewView } from './components/VisitorPreviewView';
-import { WelcomeProfileScreen } from './components/WelcomeProfileScreen';
+import {
+  type AccessDecisionNotice,
+  WelcomeProfileScreen,
+} from './components/WelcomeProfileScreen';
 import {
   BIBLIOTECA_INICIAL,
   QUIZZES,
@@ -39,6 +43,7 @@ import {
   deleteLessonPlanFromFirestore,
   deleteRoleAssignment,
   deleteSchoolClassFromFirestore,
+  deleteUserAccountByGestor,
   fetchActivityAccessConfig,
   fetchCustomVideosMap,
   fetchLessonPlansForRole,
@@ -50,6 +55,7 @@ import {
   saveLessonPlanToFirestore,
   saveSchoolInfo,
   seedExamplePlansAndConfig,
+  subscribeToOwnUserAccount,
   syncSignedInUserProfile,
   toggleLessonPlanAuthorization,
   toggleRoleAssignmentActive,
@@ -101,6 +107,28 @@ function loadDisplayPrefs(): DisplayPrefs {
   return { fontScale: 1, highContrast: false, reduceMotion: false, darkMode: false };
 }
 
+const LAST_STATUS_KEY_PREFIX = 'entresinais_last_status_';
+
+function readLastSeenStatus(uid: string): AccountStatus | null {
+  try {
+    const val = localStorage.getItem(`${LAST_STATUS_KEY_PREFIX}${uid}`);
+    if (val === 'autorizado' || val === 'pendente' || val === 'recusado' || val === 'suspenso') {
+      return val;
+    }
+  } catch {
+    // Ignora falha de leitura local
+  }
+  return null;
+}
+
+function writeLastSeenStatus(uid: string, status: AccountStatus): void {
+  try {
+    localStorage.setItem(`${LAST_STATUS_KEY_PREFIX}${uid}`, status);
+  } catch {
+    // Ignora falha de escrita local
+  }
+}
+
 const ROLE_LABELS: Record<UserRole, string> = {
   visitante: 'Visitante (Apresentação)',
   professor: 'Professor',
@@ -148,10 +176,49 @@ export default function App() {
   const [projectionPayload, setProjectionPayload] = useState<ProjectionPayload | null>(null);
   const [toastMessage, setToastMessage] = useState('');
   const [syncError, setSyncError] = useState('');
+  const [accessDecisionNotice, setAccessDecisionNotice] = useState<AccessDecisionNotice | null>(
+    null
+  );
+
+  const previousStatusRef = useRef<AccountStatus | null>(null);
+  const visitorModeRef = useRef(visitorMode);
+  visitorModeRef.current = visitorMode;
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
   }, []);
+
+  const notifyStatusTransition = useCallback(
+    (prevStatus: AccountStatus | null, nextAcc: UserAccount) => {
+      if (!prevStatus || prevStatus === nextAcc.status) return;
+
+      if (nextAcc.status === 'autorizado' && nextAcc.role !== 'pendente') {
+        const turmaSuffix = nextAcc.turmaNome ? ` Turma: ${nextAcc.turmaNome}.` : '';
+        setAccessDecisionNotice({
+          type: 'accepted',
+          title: 'Pedido de acesso aceito!',
+          detail: `O Gestor Escolar aprovou sua solicitação e designou seu perfil como ${ROLE_LABELS[nextAcc.role]}.${turmaSuffix}`,
+        });
+        showToast(`Pedido aceito! Acesso liberado como ${ROLE_LABELS[nextAcc.role]}.`);
+      } else if (nextAcc.status === 'recusado') {
+        setAccessDecisionNotice({
+          type: 'rejected',
+          title: 'Pedido de acesso recusado',
+          detail:
+            'O Gestor Escolar recusou sua solicitação de acesso. Procure a coordenação da escola caso haja equívoco.',
+        });
+        showToast('Seu pedido de acesso foi recusado pelo Gestor Escolar.');
+      } else if (nextAcc.status === 'suspenso') {
+        setAccessDecisionNotice({
+          type: 'suspended',
+          title: 'Acesso suspenso pela coordenação',
+          detail: 'Sua conta foi bloqueada temporariamente pelo Gestor Escolar.',
+        });
+        showToast('Seu acesso foi suspenso pelo Gestor Escolar.');
+      }
+    },
+    [showToast]
+  );
 
   const loadAuthorizedWorkspace = useCallback(async (acc: UserAccount) => {
     if (acc.status !== 'autorizado' || acc.role === 'pendente') {
@@ -202,6 +269,7 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
+        previousStatusRef.current = null;
         setAccount(null);
         setPlanos([]);
         setUserAccounts([]);
@@ -212,7 +280,15 @@ export default function App() {
 
       try {
         const synced = await syncSignedInUserProfile(fbUser);
+        const lastSeen = readLastSeenStatus(synced.uid);
+        previousStatusRef.current = synced.status;
+        writeLastSeenStatus(synced.uid, synced.status);
         setAccount(synced);
+
+        if (lastSeen && lastSeen !== synced.status) {
+          notifyStatusTransition(lastSeen, synced);
+        }
+
         if (synced.status === 'autorizado' && synced.role !== 'pendente') {
           await loadAuthorizedWorkspace(synced);
         }
@@ -228,7 +304,56 @@ export default function App() {
     });
 
     return unsubscribe;
-  }, [loadAuthorizedWorkspace]);
+  }, [loadAuthorizedWorkspace, notifyStatusTransition]);
+
+  const liveAccountUid = account?.uid;
+
+  useEffect(() => {
+    if (!authReady || !liveAccountUid) return;
+
+    const unsubscribe = subscribeToOwnUserAccount(liveAccountUid, (nextAcc) => {
+      if (!nextAcc) {
+        if (previousStatusRef.current !== null) {
+          previousStatusRef.current = null;
+          setAccount(null);
+          setPlanos([]);
+          setUserAccounts([]);
+          setRoleAssignments([]);
+          setAccessDecisionNotice({
+            type: 'deleted',
+            title: 'Solicitação removida do histórico',
+            detail:
+              'Seu registro de pedido de acesso foi removido pelo Gestor Escolar. Faça login novamente caso precise enviar uma nova solicitação.',
+          });
+          showToast('Seu registro de pedido foi removido pelo Gestor Escolar.');
+        }
+        return;
+      }
+
+      const prevStatus = previousStatusRef.current;
+      previousStatusRef.current = nextAcc.status;
+      writeLastSeenStatus(nextAcc.uid, nextAcc.status);
+      setAccount(nextAcc);
+
+      if (prevStatus !== null && prevStatus !== nextAcc.status) {
+        notifyStatusTransition(prevStatus, nextAcc);
+
+        if (nextAcc.status === 'autorizado' && nextAcc.role !== 'pendente') {
+          void loadAuthorizedWorkspace(nextAcc);
+          if (!visitorModeRef.current) {
+            setShowWelcomeScreen(false);
+            setActiveView(ROLE_DEFAULT_VIEW[nextAcc.role]);
+          }
+        } else if (nextAcc.status === 'recusado' || nextAcc.status === 'suspenso') {
+          setPlanos([]);
+          setUserAccounts([]);
+          setRoleAssignments([]);
+        }
+      }
+    });
+
+    return unsubscribe;
+  }, [authReady, liveAccountUid, loadAuthorizedWorkspace, notifyStatusTransition, showToast]);
 
   useEffect(() => {
     try {
@@ -308,17 +433,24 @@ export default function App() {
     try {
       const result = await signInWithPopup(auth, googleProvider);
       const synced = await syncSignedInUserProfile(result.user);
+      const lastSeen = readLastSeenStatus(synced.uid);
+      previousStatusRef.current = synced.status;
+      writeLastSeenStatus(synced.uid, synced.status);
       setAccount(synced);
       setVisitorMode(false);
 
-      if (synced.status === 'suspenso') {
+      if (lastSeen && lastSeen !== synced.status) {
+        notifyStatusTransition(lastSeen, synced);
+      }
+
+      if (synced.status === 'suspenso' || synced.status === 'recusado') {
         setShowWelcomeScreen(false);
         return;
       }
 
       if (synced.status === 'pendente' || synced.role === 'pendente') {
         setShowWelcomeScreen(false);
-        showToast('Conta registrada! Aguardando designação do Gestor Escolar.');
+        showToast('Solicitação enviada! Aguardando análise do Gestor Escolar.');
         return;
       }
 
@@ -362,10 +494,12 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    previousStatusRef.current = null;
     await signOut(auth);
     setAccount(null);
     setVisitorMode(false);
     setAuthError('');
+    setAccessDecisionNotice(null);
     setShowWelcomeScreen(true);
     setActiveView('inicio');
     showToast('Sessão encerrada com segurança.');
@@ -376,13 +510,19 @@ export default function App() {
     setAuthLoading(true);
     try {
       const synced = await syncSignedInUserProfile(auth.currentUser);
+      const prevStatus = previousStatusRef.current;
+      previousStatusRef.current = synced.status;
+      writeLastSeenStatus(synced.uid, synced.status);
       setAccount(synced);
+
       if (synced.status === 'autorizado' && synced.role !== 'pendente') {
+        notifyStatusTransition(prevStatus || 'pendente', synced);
         await loadAuthorizedWorkspace(synced);
         setActiveView(ROLE_DEFAULT_VIEW[synced.role]);
-        showToast(`Acesso liberado como ${ROLE_LABELS[synced.role]}!`);
+      } else if (synced.status === 'recusado') {
+        notifyStatusTransition(prevStatus || 'pendente', synced);
       } else {
-        showToast('Seu acesso ainda aguarda designação pelo Gestor Escolar.');
+        showToast('Seu pedido ainda aguarda análise pelo Gestor Escolar.');
       }
     } finally {
       setAuthLoading(false);
@@ -473,6 +613,23 @@ export default function App() {
     if (!account || effectiveRole !== 'gestor') return;
     const created = await createRoleAssignment(input, account.uid);
     setRoleAssignments((prev) => [created, ...prev]);
+
+    const matchingUser = userAccounts.find(
+      (u) => u.email.trim().toLowerCase() === created.email && u.status !== 'autorizado'
+    );
+    if (matchingUser) {
+      const updates = {
+        role: created.role,
+        status: 'autorizado' as AccountStatus,
+        turmaNome: created.turmaNome,
+        etapa: created.etapa,
+      };
+      await updateUserRoleByGestor(matchingUser.uid, updates);
+      setUserAccounts((prev) =>
+        prev.map((u) => (u.uid === matchingUser.uid ? { ...u, ...updates } : u))
+      );
+    }
+
     showToast(`E-mail ${created.email} pré-designado como ${ROLE_LABELS[created.role]}.`);
   };
 
@@ -502,7 +659,32 @@ export default function App() {
     if (!account || effectiveRole !== 'gestor') return;
     await updateUserRoleByGestor(uid, updates);
     setUserAccounts((prev) => prev.map((u) => (u.uid === uid ? { ...u, ...updates } : u)));
-    showToast('Permissão do usuário atualizada com sucesso!');
+    if (updates.status === 'recusado') {
+      showToast('Pedido de acesso recusado.');
+    } else if (updates.status === 'suspenso') {
+      showToast('Acesso bloqueado/suspenso.');
+    } else {
+      showToast('Permissão do usuário atualizada com sucesso!');
+    }
+  };
+
+  const handleDeleteUserAccount = async (uid: string) => {
+    if (!account || effectiveRole !== 'gestor' || uid === account.uid) return;
+    await deleteUserAccountByGestor(uid);
+    setUserAccounts((prev) => prev.filter((u) => u.uid !== uid));
+    showToast('Registro apagado do histórico de acessos.');
+  };
+
+  const handleClearAccessHistory = async () => {
+    if (!account || effectiveRole !== 'gestor') return;
+    const targets = userAccounts.filter(
+      (u) => u.uid !== account.uid && (u.status === 'recusado' || u.status === 'suspenso')
+    );
+    if (targets.length === 0) return;
+    await Promise.all(targets.map((u) => deleteUserAccountByGestor(u.uid)));
+    const targetIds = new Set(targets.map((t) => t.uid));
+    setUserAccounts((prev) => prev.filter((u) => !targetIds.has(u.uid)));
+    showToast('Registros recusados e bloqueados removidos do histórico.');
   };
 
   const handleUpdateSchoolInfo = async (info: SchoolInfo) => {
@@ -554,6 +736,8 @@ export default function App() {
         authLoading={authLoading}
         authError={authError}
         currentAccount={account}
+        decisionNotice={accessDecisionNotice}
+        onDismissNotice={() => setAccessDecisionNotice(null)}
         onGoogleLogin={handleGoogleLogin}
         onEnterAuthorizedApp={handleEnterAuthorizedApp}
         onContinueAsVisitor={handleContinueAsVisitor}
@@ -567,18 +751,23 @@ export default function App() {
     );
   }
 
-  // Tela dedicada se usuário logou com Google mas ainda NÃO foi designado pelo Gestor
+  // Tela dedicada se usuário logou com Google mas está pendente, recusado ou suspenso
   if (
     !visitorMode &&
     account &&
-    (account.status === 'pendente' || account.role === 'pendente' || account.status === 'suspenso')
+    (account.status === 'pendente' ||
+      account.role === 'pendente' ||
+      account.status === 'recusado' ||
+      account.status === 'suspenso')
   ) {
     const isSuspended = account.status === 'suspenso';
+    const isRejected = account.status === 'recusado';
+    const isBlockedOrRejected = isSuspended || isRejected;
     return (
       <div className="min-h-screen flex flex-col justify-between bg-[var(--es-bg)] text-[var(--es-text)] p-6">
         <div className="mx-auto my-auto w-full max-w-lg rounded-2xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 sm:p-8 space-y-5 shadow-md">
           <div className="flex items-center gap-3">
-            {isSuspended ? (
+            {isBlockedOrRejected ? (
               <ShieldAlert className="h-8 w-8 text-[var(--es-danger-text)] shrink-0" aria-hidden="true" />
             ) : (
               <Clock className="h-8 w-8 text-[var(--es-amber-text)] shrink-0" aria-hidden="true" />
@@ -588,6 +777,8 @@ export default function App() {
               <h1 className="text-xl font-extrabold text-[var(--es-blue-dark)]">
                 {isSuspended
                   ? 'Acesso suspenso pela gestão escolar'
+                  : isRejected
+                  ? 'Pedido de acesso recusado pelo Gestor Escolar'
                   : 'Aguardando designação do Gestor Escolar'}
               </h1>
             </div>
@@ -596,11 +787,13 @@ export default function App() {
           <p className="text-sm text-[var(--es-muted)] leading-relaxed">
             {isSuspended
               ? 'Sua conta está temporariamente bloqueada pelo Gestor Escolar. Procure a coordenação da sua escola para regularizar seu acesso.'
+              : isRejected
+              ? 'Seu pedido de acesso não foi aprovado pelo Gestor Escolar. Caso haja equívoco, procure a coordenação da sua escola ou navegue pela prévia no Modo Visitante.'
               : 'Para evitar acesso antecipado a atividades e planos de aula sem autorização prévia, o Gestor Escolar precisa designar primeiro se sua conta pertence a um Professor ou a um Estudante.'}
           </p>
 
           <div className="flex flex-wrap items-center gap-2.5 pt-2">
-            {!isSuspended && (
+            {!isBlockedOrRejected && (
               <button
                 type="button"
                 disabled={authLoading}
@@ -917,6 +1110,52 @@ export default function App() {
 
       {/* Conteúdo Principal */}
       <main id="conteudo-principal" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+        {accessDecisionNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`mb-6 rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3 ${
+              accessDecisionNotice.type === 'accepted'
+                ? 'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-text)]'
+                : 'border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] text-[var(--es-danger-text)]'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              {accessDecisionNotice.type === 'accepted' ? (
+                <CheckCircle2 className="h-5 w-5 text-[var(--es-green)] shrink-0 mt-0.5" aria-hidden="true" />
+              ) : (
+                <ShieldAlert className="h-5 w-5 text-[var(--es-danger-text)] shrink-0 mt-0.5" aria-hidden="true" />
+              )}
+              <div className="space-y-0.5">
+                <p className="text-sm font-extrabold">{accessDecisionNotice.title}</p>
+                <p className="text-xs sm:text-sm opacity-90">{accessDecisionNotice.detail}</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {accessDecisionNotice.type === 'accepted' &&
+                visitorMode &&
+                account &&
+                account.status === 'autorizado' && (
+                  <button
+                    type="button"
+                    onClick={handleEnterAuthorizedApp}
+                    className="rounded-lg bg-[var(--es-btn-blue)] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] cursor-pointer"
+                  >
+                    Entrar no meu perfil
+                  </button>
+                )}
+              <button
+                type="button"
+                onClick={() => setAccessDecisionNotice(null)}
+                className="rounded-md border border-current/30 px-2.5 py-1 text-xs font-bold hover:opacity-80 cursor-pointer"
+              >
+                Dispensar
+              </button>
+            </div>
+          </div>
+        )}
+
         {syncError && (
           <div
             role="alert"
@@ -1260,6 +1499,8 @@ export default function App() {
             onToggleRoleAssignment={handleToggleRoleAssignment}
             onDeleteRoleAssignment={handleDeleteRoleAssignment}
             onUpdateUserRole={handleUpdateUserRole}
+            onDeleteUserAccount={handleDeleteUserAccount}
+            onClearAccessHistory={handleClearAccessHistory}
             onUpdateInfo={handleUpdateSchoolInfo}
             onAddClass={handleAddClass}
             onDeleteClass={handleDeleteClass}

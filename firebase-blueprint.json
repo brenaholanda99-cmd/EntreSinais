@@ -27,7 +27,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["autorizado", "pendente", "suspenso"]
+          "enum": ["autorizado", "pendente", "recusado", "suspenso"]
         },
         "turmaNome": {
           "type": "string",

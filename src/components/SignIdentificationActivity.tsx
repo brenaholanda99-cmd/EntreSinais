@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   BookOpen,
+  Box,
   CheckCircle2,
   Eye,
-  Film,
-  Hand,
   HelpCircle,
-  Image as ImageIcon,
   MonitorPlay,
   RotateCcw,
   Video,
@@ -22,39 +20,6 @@ interface SignIdentificationActivityProps {
 }
 
 type PracticeMode = 'desafio' | 'guia';
-type ChallengeMediaTab = 'animacao' | 'imagem';
-type GuideCardMediaTab = 'imagem' | 'animacao' | 'video';
-
-function SignImageFrame({
-  item,
-  aspectClass = 'aspect-[4/3]',
-}: {
-  item: SignPracticeItem;
-  aspectClass?: string;
-}) {
-  const [imgFailed, setImgFailed] = useState(false);
-
-  return (
-    <div
-      className={`${aspectClass} w-full overflow-hidden rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)]`}
-    >
-      {!imgFailed ? (
-        <img
-          src={item.imagemUrl}
-          alt={item.imagemAlt}
-          referrerPolicy="no-referrer"
-          onError={() => setImgFailed(true)}
-          className="h-full w-full object-cover"
-        />
-      ) : (
-        <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[var(--es-blue-soft)] to-[var(--es-green-soft)] p-4 text-center text-[var(--es-blue-dark)]">
-          <Hand className="h-8 w-8" aria-hidden="true" />
-          <p className="text-xs font-bold">{item.configuracaoMao}</p>
-        </div>
-      )}
-    </div>
-  );
-}
 
 export function SignIdentificationActivity({
   items,
@@ -62,21 +27,15 @@ export function SignIdentificationActivity({
 }: SignIdentificationActivityProps) {
   const [mode, setMode] = useState<PracticeMode>('desafio');
   const [currentIdx, setCurrentIdx] = useState(0);
-  const [challengeMediaTab, setChallengeMediaTab] = useState<ChallengeMediaTab>('animacao');
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [showHint, setShowHint] = useState(false);
   const [showVideo, setShowVideo] = useState(false);
   const [answeredResults, setAnsweredResults] = useState<Record<string, boolean>>({});
   const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
-  const [guideMediaTabs, setGuideMediaTabs] = useState<Record<string, GuideCardMediaTab>>({});
+  // Mantém no máximo 1 contexto WebGL 3D ativo no Guia Ilustrado; demais cards exibem YouTube/parâmetros
+  const [activeGuide3dId, setActiveGuide3dId] = useState<string>(() => items[0]?.id || 'sign-bom-dia');
 
   const currentItem = items[currentIdx] || items[0];
-
-  // Sinais compostos ou com trajetória multi-etapa iniciam automaticamente na animação em movimento
-  useEffect(() => {
-    if (!currentItem) return;
-    setChallengeMediaTab(currentItem.isSinalComposto ? 'animacao' : 'imagem');
-  }, [currentItem]);
 
   const shuffledOptions = useMemo(() => {
     if (!currentItem) return [];
@@ -122,7 +81,7 @@ export function SignIdentificationActivity({
         .map((st) => `${st.labelCompleta}: ${st.descricao}`)
         .join('\n');
       return `${i + 1}. Sinal: ${sign.sinalNome.toUpperCase()}${
-        sign.isSinalComposto ? ' (Sinal Composto em 2 etapas)' : ''
+        sign.isSinalComposto ? ' (Sinal em 2 etapas)' : ''
       }\n\n${stepsText}\n\nConfiguração de Mão: ${sign.configuracaoMao}\nPonto de Articulação: ${
         sign.pontoArticulacao
       }\nExpressão Não-Manual: ${sign.expressaoNaoManual}\n\nUso em sala: ${sign.contextoUso}`;
@@ -140,10 +99,6 @@ export function SignIdentificationActivity({
     });
   };
 
-  const getGuideTab = (item: SignPracticeItem): GuideCardMediaTab => {
-    return guideMediaTabs[item.id] || (item.isSinalComposto ? 'animacao' : 'imagem');
-  };
-
   return (
     <section
       aria-labelledby="titulo-pratica-sinais"
@@ -152,26 +107,24 @@ export function SignIdentificationActivity({
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--es-border)] pb-4">
         <div>
           <p className="text-xs font-semibold text-[var(--es-green)]">
-            Prática Visual de Fixação · Imagens, Animação do Movimento e Vídeo
+            Prática Visual de Fixação · Modelo 3D Interativo e Vídeo do YouTube
           </p>
           <h2
             id="titulo-pratica-sinais"
             className="mt-1 text-xl font-extrabold text-[var(--es-blue-dark)]"
           >
-            Identifique o Sinal pela Imagem e Movimento
+            Identifique o Sinal pelo Modelo 3D e Movimento
           </h2>
           <p className="mt-1 text-sm text-[var(--es-muted)] max-w-2xl">
-            Para expressões que exigem mais de um sinal ou movimento sequencial (como{' '}
-            <em>Bom dia</em> e <em>Escola</em>), alterne para o{' '}
-            <strong>Movimento em loop (GIF)</strong> ou assista ao vídeo do YouTube para acompanhar
-            a transição passo a passo.
+            Gire o intérprete 3D, aproxime a câmera para observar cada dedo ou pause nas etapas 1 e
+            2. Após responder, compare diretamente com o vídeo real do YouTube de referência.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div
             role="tablist"
-            aria-label="Modo da atividade com imagens de sinais"
+            aria-label="Modo da atividade com sinais em 3D"
             className="flex items-center gap-1 rounded-lg bg-[var(--es-bg)] p-1 border border-[var(--es-border)]"
           >
             <button
@@ -186,7 +139,7 @@ export function SignIdentificationActivity({
               }`}
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Desafio Visual</span>
+              <span>Desafio 3D</span>
             </button>
             <button
               type="button"
@@ -200,7 +153,7 @@ export function SignIdentificationActivity({
               }`}
             >
               <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Guia Ilustrado ({items.length})</span>
+              <span>Guia 3D + Vídeos ({items.length})</span>
             </button>
           </div>
 
@@ -216,64 +169,20 @@ export function SignIdentificationActivity({
       </div>
 
       {mode === 'desafio' ? (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.08fr_1fr] items-start">
-          {/* Esquerda: Alternância entre Ilustração Estática e Animação de Movimento (GIF) */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.12fr_1fr] items-start">
+          {/* Esquerda: Palco 3D WebGL interativo */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[var(--es-muted)] tabular-nums">
               <span>
                 Sinal {currentIdx + 1} de {items.length} · {currentItem.categoria}
-                {currentItem.isSinalComposto ? ' · Sinal em 2 etapas' : ''}
+                {currentItem.isSinalComposto ? ' · Sequência em 2 etapas' : ''}
               </span>
               <span className="text-[var(--es-green)]">
                 Acertos: {totalCorrect} / {totalAnswered}
               </span>
             </div>
 
-            {/* Seletor Ilustração vs Movimento (GIF) */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div
-                role="group"
-                aria-label="Formato visual do sinal"
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] p-1"
-              >
-                <button
-                  type="button"
-                  onClick={() => setChallengeMediaTab('animacao')}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    challengeMediaTab === 'animacao'
-                      ? 'bg-[var(--es-btn-blue)] text-white'
-                      : 'text-[var(--es-text)] hover:bg-[var(--es-surface)]'
-                  }`}
-                >
-                  <Film className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Movimento (GIF)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChallengeMediaTab('imagem')}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    challengeMediaTab === 'imagem'
-                      ? 'bg-[var(--es-btn-blue)] text-white'
-                      : 'text-[var(--es-text)] hover:bg-[var(--es-surface)]'
-                  }`}
-                >
-                  <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Ilustração</span>
-                </button>
-              </div>
-
-              {currentItem.isSinalComposto && (
-                <span className="text-xs font-semibold text-[var(--es-blue-dark)]">
-                  Exige 2 movimentos sequenciais
-                </span>
-              )}
-            </div>
-
-            {challengeMediaTab === 'animacao' ? (
-              <SignMotionPlayer item={currentItem} hideLabelSpoiler={!isAnswered} />
-            ) : (
-              <SignImageFrame item={currentItem} />
-            )}
+            <SignMotionPlayer item={currentItem} hideLabelSpoiler={!isAnswered} />
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
@@ -316,12 +225,11 @@ export function SignIdentificationActivity({
           <div className="space-y-4">
             <div>
               <h3 className="text-base sm:text-lg font-bold text-[var(--es-text)]">
-                Qual expressão em Libras esta demonstração representa?
+                Qual expressão em Libras esta demonstração em 3D representa?
               </h3>
               <p className="text-xs text-[var(--es-muted)] mt-1">
-                {currentItem.isSinalComposto
-                  ? 'Acompanhe as 2 etapas na animação ao lado (ou alterne para a ilustração) antes de responder.'
-                  : 'Observe a trajetória do movimento e a expressão do rosto antes de responder.'}
+                Observe a posição exata dos dedos, o ponto de contato no rosto/peito e a trajetória
+                em 3D antes de responder.
               </p>
             </div>
 
@@ -441,11 +349,11 @@ export function SignIdentificationActivity({
           </div>
         </div>
       ) : (
-        /* Guia Ilustrado de Fixação com Ilustração, Movimento (GIF) e Vídeo YouTube */
+        /* Guia de Estudo: 1 viewport 3D ativo por vez + cards de vídeo real do YouTube */
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {items.map((item) => {
             const isExpanded = selectedGuideId === item.id;
-            const activeTab = getGuideTab(item);
+            const is3dActive = activeGuide3dId === item.id;
 
             return (
               <article
@@ -453,7 +361,6 @@ export function SignIdentificationActivity({
                 className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] p-4"
               >
                 <div className="space-y-3">
-                  {/* Seletor de mídia por card */}
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <div
                       role="group"
@@ -462,40 +369,27 @@ export function SignIdentificationActivity({
                     >
                       <button
                         type="button"
-                        onClick={() =>
-                          setGuideMediaTabs((prev) => ({ ...prev, [item.id]: 'animacao' }))
-                        }
-                        className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold cursor-pointer ${
-                          activeTab === 'animacao'
+                        onClick={() => setActiveGuide3dId(item.id)}
+                        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                          is3dActive
                             ? 'bg-[var(--es-btn-blue)] text-white'
                             : 'text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
                         }`}
                       >
-                        <Film className="h-3 w-3" aria-hidden="true" />
-                        <span>Movimento</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setGuideMediaTabs((prev) => ({ ...prev, [item.id]: 'imagem' }))
-                        }
-                        className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold cursor-pointer ${
-                          activeTab === 'imagem'
-                            ? 'bg-[var(--es-btn-blue)] text-white'
-                            : 'text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
-                        }`}
-                      >
-                        <ImageIcon className="h-3 w-3" aria-hidden="true" />
-                        <span>Imagem</span>
+                        <Box className="h-3 w-3" aria-hidden="true" />
+                        <span>Modelo 3D</span>
                       </button>
                       {item.videoApoio && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setGuideMediaTabs((prev) => ({ ...prev, [item.id]: 'video' }))
-                          }
-                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold cursor-pointer ${
-                            activeTab === 'video'
+                          onClick={() => {
+                            if (is3dActive) {
+                              const fallback = items.find((other) => other.id !== item.id);
+                              if (fallback) setActiveGuide3dId(fallback.id);
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                            !is3dActive
                               ? 'bg-[var(--es-btn-green)] text-white'
                               : 'text-[var(--es-text)] hover:bg-[var(--es-green-soft)]'
                           }`}
@@ -507,16 +401,16 @@ export function SignIdentificationActivity({
                     </div>
                   </div>
 
-                  {activeTab === 'animacao' && <SignMotionPlayer item={item} />}
-                  {activeTab === 'imagem' && <SignImageFrame item={item} />}
-                  {activeTab === 'video' && item.videoApoio && (
-                    <YouTubeVideoCard video={item.videoApoio} compact defaultExpanded />
-                  )}
+                  {is3dActive ? (
+                    <SignMotionPlayer item={item} />
+                  ) : item.videoApoio ? (
+                    <YouTubeVideoCard video={item.videoApoio} compact />
+                  ) : null}
 
                   <div>
                     <p className="text-xs font-semibold text-[var(--es-muted)]">
                       {item.categoria}
-                      {item.isSinalComposto ? ' · Sinal composto (2 etapas)' : ''}
+                      {item.isSinalComposto ? ' · Sequência em 2 etapas' : ''}
                     </p>
                     <h3 className="text-lg font-extrabold text-[var(--es-blue-dark)]">
                       {item.sinalNome}
