@@ -24,9 +24,9 @@ interface EscolaViewProps {
     role: 'gestor' | 'professor' | 'estudante';
     etapa: UserStage;
     turmaNome: string;
-  }) => Promise<void>;
-  onToggleRoleAssignment: (id: string, ativo: boolean) => Promise<void>;
-  onDeleteRoleAssignment: (id: string) => Promise<void>;
+  }) => Promise<boolean | void>;
+  onToggleRoleAssignment: (id: string, ativo: boolean) => Promise<boolean | void>;
+  onDeleteRoleAssignment: (id: string) => Promise<boolean | void>;
   onUpdateUserRole: (
     uid: string,
     updates: {
@@ -35,12 +35,12 @@ interface EscolaViewProps {
       turmaNome: string;
       etapa: UserStage;
     }
-  ) => Promise<void>;
-  onDeleteUserAccount: (uid: string) => Promise<void>;
-  onClearAccessHistory: () => Promise<void>;
-  onUpdateInfo: (info: SchoolInfo) => Promise<void> | void;
-  onAddClass: (turma: SchoolClass) => Promise<void> | void;
-  onDeleteClass: (id: string) => Promise<void> | void;
+  ) => Promise<boolean | void>;
+  onDeleteUserAccount: (uid: string) => Promise<boolean | void>;
+  onClearAccessHistory: () => Promise<boolean | void>;
+  onUpdateInfo: (info: SchoolInfo) => Promise<boolean | void> | void;
+  onAddClass: (turma: SchoolClass) => Promise<boolean | void> | void;
+  onDeleteClass: (id: string) => Promise<boolean | void> | void;
 }
 
 const ROLE_BADGE_LABEL: Record<AccountRole, string> = {
@@ -93,11 +93,13 @@ export function EscolaView({
 
   const [historyFilter, setHistoryFilter] = useState<AccountHistoryFilter>('todos');
   const [clearingHistory, setClearingHistory] = useState(false);
+  const [savingInfo, setSavingInfo] = useState(false);
+  const [savingTurma, setSavingTurma] = useState(false);
 
   const docentesUnicos = new Set(escola.turmas.map((t) => t.docente.trim().toLowerCase())).size;
   const mediaParticipacao = escola.turmas.length
     ? Math.round(
-        escola.turmas.reduce((acc, t) => acc + parseInt(t.participacao, 10), 0) /
+        escola.turmas.reduce((acc, t) => acc + (Number.parseInt(t.participacao, 10) || 0), 0) /
           escola.turmas.length
       )
     : 0;
@@ -126,19 +128,21 @@ export function EscolaView({
 
   const handleSubmitAssignment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!assignEmail.trim() || !assignNome.trim()) return;
+    if (!assignEmail.trim() || !assignNome.trim() || assignSubmitting) return;
     setAssignSubmitting(true);
     try {
-      await onCreateRoleAssignment({
+      const ok = await onCreateRoleAssignment({
         email: assignEmail.trim().toLowerCase(),
         nome: assignNome.trim(),
         role: assignRole,
         etapa: assignEtapa,
         turmaNome: assignTurma.trim(),
       });
-      setAssignEmail('');
-      setAssignNome('');
-      setAssignTurma('');
+      if (ok !== false) {
+        setAssignEmail('');
+        setAssignNome('');
+        setAssignTurma('');
+      }
     } finally {
       setAssignSubmitting(false);
     }
@@ -146,26 +150,41 @@ export function EscolaView({
 
   const handleSubmitInfo = async (e: React.FormEvent) => {
     e.preventDefault();
-    await onUpdateInfo({
-      nome: nome.trim(),
-      rede,
-      uf: uf.trim(),
-    });
+    if (savingInfo) return;
+    setSavingInfo(true);
+    try {
+      await onUpdateInfo({
+        nome: nome.trim(),
+        rede,
+        uf: uf.trim(),
+      });
+    } finally {
+      setSavingInfo(false);
+    }
   };
 
   const handleSubmitTurma = async (e: React.FormEvent) => {
     e.preventDefault();
-    await onAddClass({
-      id: `t-${Date.now()}`,
-      nome: turmaNome.trim(),
-      etapa: turmaEtapa,
-      docente: turmaDocente.trim(),
-      disciplina: turmaDisciplina.trim(),
-      participacao: '75%',
-    });
-    setTurmaNome('');
-    setTurmaDocente('');
-    setTurmaDisciplina('');
+    if (savingTurma) return;
+    setSavingTurma(true);
+    try {
+      const uniqueTurmaId = `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const ok = await onAddClass({
+        id: uniqueTurmaId,
+        nome: turmaNome.trim(),
+        etapa: turmaEtapa,
+        docente: turmaDocente.trim(),
+        disciplina: turmaDisciplina.trim(),
+        participacao: '75%',
+      });
+      if (ok !== false) {
+        setTurmaNome('');
+        setTurmaDocente('');
+        setTurmaDisciplina('');
+      }
+    } finally {
+      setSavingTurma(false);
+    }
   };
 
   return (
@@ -808,9 +827,10 @@ export function EscolaView({
 
           <button
             type="submit"
-            className="rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer"
+            disabled={savingInfo}
+            className="rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] disabled:opacity-60 transition-colors cursor-pointer"
           >
-            Atualizar Escola
+            {savingInfo ? 'Salvando...' : 'Atualizar Escola'}
           </button>
         </form>
 
@@ -889,9 +909,10 @@ export function EscolaView({
 
           <button
             type="submit"
-            className="rounded-lg bg-[var(--es-btn-green)] px-4 py-2 text-xs font-bold text-white hover:brightness-95 transition-all cursor-pointer"
+            disabled={savingTurma}
+            className="rounded-lg bg-[var(--es-btn-green)] px-4 py-2 text-xs font-bold text-white hover:brightness-95 disabled:opacity-60 transition-all cursor-pointer"
           >
-            Adicionar Turma
+            {savingTurma ? 'Adicionando...' : 'Adicionar Turma'}
           </button>
         </form>
       </div>

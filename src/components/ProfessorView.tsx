@@ -33,11 +33,11 @@ interface ProfessorViewProps {
   activityConfig: ActivityAccessConfig;
   draftFromLibrary: LibraryItem | null;
   onClearDraft: () => void;
-  onSavePlan: (plan: LessonPlan, isEdit: boolean) => Promise<void> | void;
-  onTogglePlanAuthorization: (planId: string, liberada: boolean) => Promise<void> | void;
-  onDeletePlan: (id: string) => Promise<void> | void;
-  onUpdateActivityConfig: (config: ActivityAccessConfig) => Promise<void> | void;
-  onSeedExamples: () => Promise<void>;
+  onSavePlan: (plan: LessonPlan, isEdit: boolean) => Promise<boolean | void> | void;
+  onTogglePlanAuthorization: (planId: string, liberada: boolean) => Promise<boolean | void> | void;
+  onDeletePlan: (id: string) => Promise<boolean | void> | void;
+  onUpdateActivityConfig: (config: ActivityAccessConfig) => Promise<boolean | void> | void;
+  onSeedExamples: () => Promise<boolean | void>;
   onSaveProfile: (profile: TeacherProfile) => void;
   onProject: (payload: ProjectionPayload) => void;
   onNotify: (msg: string) => void;
@@ -76,6 +76,8 @@ export function ProfessorView({
   const [videoTituloCustom, setVideoTituloCustom] = useState('');
   const [liberadaParaAlunos, setLiberadaParaAlunos] = useState(false);
   const [expandedPlanVideos, setExpandedPlanVideos] = useState<Record<string, boolean>>({});
+  const [savingPlan, setSavingPlan] = useState(false);
+  const [seedingExamples, setSeedingExamples] = useState(false);
 
   const [profNome, setProfNome] = useState(profConta.nome);
   const [profEscola, setProfEscola] = useState(profConta.escola);
@@ -169,13 +171,15 @@ export function ProfessorView({
 
   const handleSubmitPlan = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingPlan) return;
     if (videoUrlCustom.trim() && !extractYouTubeId(videoUrlCustom)) {
       onNotify('O link do YouTube informado parece inválido. Verifique a URL.');
       return;
     }
 
+    const generatedId = `plano-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     const plan: LessonPlan = {
-      id: editingId || `plano-${Date.now()}`,
+      id: editingId || generatedId,
       titulo: titulo.trim(),
       disciplina,
       etapa,
@@ -191,8 +195,15 @@ export function ProfessorView({
       autorizadoPor: liberadaParaAlunos ? profConta.nome : '',
     };
 
-    await onSavePlan(plan, Boolean(editingId));
-    setActiveTab('planos');
+    setSavingPlan(true);
+    try {
+      const ok = await onSavePlan(plan, Boolean(editingId));
+      if (ok !== false) {
+        setActiveTab('planos');
+      }
+    } finally {
+      setSavingPlan(false);
+    }
   };
 
   const handleExportTxt = (plan: LessonPlan) => {
@@ -227,11 +238,18 @@ export function ProfessorView({
       .filter(Boolean)
       .join('\n');
 
+    const safeSlug =
+      plan.disciplina
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'plano';
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `plano-entresinais-${plan.disciplina.toLowerCase()}.txt`;
+    a.download = `plano-entresinais-${safeSlug}.txt`;
     a.click();
     URL.revokeObjectURL(url);
     onNotify('Plano exportado em arquivo .txt com links do YouTube!');
@@ -462,11 +480,20 @@ export function ProfessorView({
               </p>
               <button
                 type="button"
-                onClick={onSeedExamples}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-blue-soft)] px-4 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:brightness-95 cursor-pointer"
+                disabled={seedingExamples}
+                onClick={async () => {
+                  if (seedingExamples) return;
+                  setSeedingExamples(true);
+                  try {
+                    await onSeedExamples();
+                  } finally {
+                    setSeedingExamples(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-blue-soft)] px-4 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:brightness-95 disabled:opacity-60 cursor-pointer"
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
-                <span>Carregar planos de exemplo</span>
+                <span>{seedingExamples ? 'Carregando exemplos...' : 'Carregar planos de exemplo'}</span>
               </button>
             </div>
           ) : (
@@ -873,9 +900,10 @@ export function ProfessorView({
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <button
               type="submit"
-              className="rounded-lg bg-[var(--es-btn-blue)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer"
+              disabled={savingPlan}
+              className="rounded-lg bg-[var(--es-btn-blue)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[var(--es-btn-blue-hover)] disabled:opacity-60 transition-colors cursor-pointer"
             >
-              Salvar Plano
+              {savingPlan ? 'Salvando...' : 'Salvar Plano'}
             </button>
             <button
               type="button"

@@ -273,19 +273,41 @@ function solveIntraHandCollision(shape: HandShapePose, side: 'left' | 'right', s
   for (let iter = 0; iter < 3; iter++) {
     computeLocalHandPoints(shape, side, scratch);
 
-    // 1. Polegar vs Palma (RoundedBox 0.07 x 0.08 x 0.025 em y=0.042 + eminência tenar)
+    // 1. Polegar vs Palma (RoundedBox 0.07 x 0.08 x 0.025 em y=0.042, chanfro 0.0115 + eminência tenar)
     for (let ti = 1; ti <= 3; ti++) {
       const tp = scratch.thumb[ti];
       const rThumb = ti === 1 ? 0.0108 : ti === 2 ? 0.0098 : 0.009;
-      if (tp.y >= 0.002 - rThumb && tp.y <= 0.082 + rThumb && Math.abs(tp.x) <= 0.036 + rThumb) {
-        const palmZ =
-          tp.y < 0.05 && tp.x * thumbSide > 0.004 ? 0.0155 : 0.0125;
-        const minFrontZ = palmZ + rThumb;
+      // ti=1 (metacarpo) emerge naturalmente da borda tenar (x*thumbSide ~ 0.02..0.035); só bloqueia se invadir o miolo da palma
+      const xLimit = ti === 1 ? 0.022 : 0.035 + rThumb * 0.6;
+      const inPalmX = ti === 1 ? tp.x * thumbSide < xLimit && tp.x * thumbSide > -0.036 : Math.abs(tp.x) <= xLimit;
+      if (tp.y >= 0.004 - rThumb * 0.5 && tp.y <= 0.082 + rThumb * 0.6 && inPalmX) {
+        const dxEdge = Math.max(0, Math.abs(tp.x) - 0.0235);
+        const dyEdge = Math.max(0, Math.abs(tp.y - 0.042) - 0.0285);
+        const bevelSq = 0.0115 * 0.0115 - dxEdge * dxEdge - dyEdge * dyEdge;
+        const boxFrontZ = bevelSq > 0 ? 0.001 + Math.sqrt(bevelSq) : 0.001;
+        const thenarFrontZ =
+          ti >= 2 && tp.y > 0.012 && tp.y < 0.048 && tp.x * thumbSide > 0.005 && tp.x * thumbSide < 0.033
+            ? 0.0155
+            : 0;
+        const palmZ = Math.max(boxFrontZ, thenarFrontZ);
+        const minFrontZ = palmZ + rThumb * (ti === 1 ? 0.65 : 0.92);
         if (tp.z > -0.011 && tp.z < minFrontZ) {
           const pen = minFrontZ - tp.z;
-          shape.thumbForward = THREE.MathUtils.clamp(shape.thumbForward + pen * 24, -0.35, 1.38);
-          if (ti >= 2 && shape.thumbCurl > 0.3) {
-            shape.thumbCurl = Math.max(0.1, shape.thumbCurl - pen * 8);
+          // Na ordem YXZ, avanço em +Z escala com cos(thumbTwist); reduzir twist alto evita dobrar o polegar rumo ao punho
+          const fwdGain = Math.max(0.25, Math.cos(shape.thumbTwist));
+          shape.thumbForward = THREE.MathUtils.clamp(
+            shape.thumbForward + pen * 16 * fwdGain,
+            -0.35,
+            1.08
+          );
+          if (shape.thumbTwist > 0.45) {
+            shape.thumbTwist = Math.max(
+              0.2,
+              shape.thumbTwist - pen * 8 * Math.sin(shape.thumbTwist)
+            );
+          }
+          if (ti >= 2 && shape.thumbCurl > 0.35) {
+            shape.thumbCurl = Math.max(0.15, shape.thumbCurl - pen * 6);
           }
         }
       }
@@ -336,7 +358,7 @@ function solveIntraHandCollision(shape: HandShapePose, side: 'left' | 'right', s
             shape.thumbForward = THREE.MathUtils.clamp(
               shape.thumbForward + _dVec.z * pen * 18,
               -0.35,
-              1.38
+              1.08
             );
             shape.thumbSplay = THREE.MathUtils.clamp(
               shape.thumbSplay + _dVec.x * thumbSide * pen * 14,

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ExternalLink,
@@ -19,8 +19,13 @@ import type {
   YouTubeVideoRef,
 } from '../types/entresinais';
 import { buildYouTubeWatchUrl, extractYouTubeId } from '../utils/youtube';
-import { SignIdentificationActivity } from './SignIdentificationActivity';
 import { YouTubeVideoCard } from './YouTubeVideoCard';
+
+const SignIdentificationActivity = lazy(() =>
+  import('./SignIdentificationActivity').then((m) => ({
+    default: m.SignIdentificationActivity,
+  }))
+);
 
 interface EstudanteViewProps {
   planos: LessonPlan[];
@@ -94,6 +99,19 @@ export function EstudanteView({
 
   const safeIndex = filteredQuizzes.length > 0 ? quizIndex % filteredQuizzes.length : 0;
   const currentQuiz = filteredQuizzes[safeIndex];
+  const currentQuizId = currentQuiz?.id ?? null;
+
+  useEffect(() => {
+    setSelectedAnswer(null);
+    setShowQuizHint(false);
+    setShowQuizVideo(false);
+  }, [currentQuizId]);
+
+  useEffect(() => {
+    if (openActivityVideoId && !atribuicoes.some((a) => a.id === openActivityVideoId)) {
+      setOpenActivityVideoId(null);
+    }
+  }, [atribuicoes, openActivityVideoId]);
 
   const quizAnsweredCount = Object.keys(quizSessionResults).length;
   const quizCorrectCount = Object.values(quizSessionResults).filter(Boolean).length;
@@ -184,6 +202,7 @@ export function EstudanteView({
             value={etapaFiltro}
             onChange={(e) => {
               setEtapaFiltro(e.target.value);
+              onChangeQuizIndex(0);
               setSelectedAnswer(null);
               setShowQuizHint(false);
               setShowQuizVideo(false);
@@ -319,6 +338,7 @@ export function EstudanteView({
                   type="button"
                   onClick={() => {
                     setQuizScope('atribuidas');
+                    onChangeQuizIndex(0);
                     setSelectedAnswer(null);
                     setShowQuizHint(false);
                     setShowQuizVideo(false);
@@ -335,6 +355,7 @@ export function EstudanteView({
                   type="button"
                   onClick={() => {
                     setQuizScope('todas');
+                    onChangeQuizIndex(0);
                     setSelectedAnswer(null);
                     setShowQuizHint(false);
                     setShowQuizVideo(false);
@@ -546,7 +567,15 @@ export function EstudanteView({
 
       {/* Bloco 2: Atividade Interativa com Imagens de Sinais */}
       {activityConfig.praticaSinaisLiberada || isTeacherPreview ? (
-        <SignIdentificationActivity items={signItems} onProject={onProject} />
+        <Suspense
+          fallback={
+            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 text-sm font-semibold text-[var(--es-muted)]">
+              Carregando atividade visual em 3D/2D...
+            </div>
+          }
+        >
+          <SignIdentificationActivity items={signItems} onProject={onProject} />
+        </Suspense>
       ) : (
         <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 text-center space-y-2">
           <Lock className="h-7 w-7 mx-auto text-[var(--es-amber-text)]" aria-hidden="true" />

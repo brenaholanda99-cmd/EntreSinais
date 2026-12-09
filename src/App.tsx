@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   CheckCircle2,
@@ -16,17 +16,34 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { BibliotecaView } from './components/BibliotecaView';
-import { EscolaView } from './components/EscolaView';
-import { EstudanteView } from './components/EstudanteView';
-import { ProfessorView } from './components/ProfessorView';
-import { ProjectionModal } from './components/ProjectionModal';
-import { SourcesCatalogSection } from './components/SourcesCatalogSection';
-import { VisitorPreviewView } from './components/VisitorPreviewView';
 import {
   type AccessDecisionNotice,
   WelcomeProfileScreen,
 } from './components/WelcomeProfileScreen';
+
+const BibliotecaView = lazy(() =>
+  import('./components/BibliotecaView').then((m) => ({ default: m.BibliotecaView }))
+);
+const EscolaView = lazy(() =>
+  import('./components/EscolaView').then((m) => ({ default: m.EscolaView }))
+);
+const EstudanteView = lazy(() =>
+  import('./components/EstudanteView').then((m) => ({ default: m.EstudanteView }))
+);
+const ProfessorView = lazy(() =>
+  import('./components/ProfessorView').then((m) => ({ default: m.ProfessorView }))
+);
+const ProjectionModal = lazy(() =>
+  import('./components/ProjectionModal').then((m) => ({ default: m.ProjectionModal }))
+);
+const SourcesCatalogSection = lazy(() =>
+  import('./components/SourcesCatalogSection').then((m) => ({
+    default: m.SourcesCatalogSection,
+  }))
+);
+const VisitorPreviewView = lazy(() =>
+  import('./components/VisitorPreviewView').then((m) => ({ default: m.VisitorPreviewView }))
+);
 import {
   BIBLIOTECA_INICIAL,
   QUIZZES,
@@ -129,6 +146,27 @@ function writeLastSeenStatus(uid: string, status: AccountStatus): void {
   }
 }
 
+function formatActionError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  let extracted = raw;
+  try {
+    const parsed = JSON.parse(raw) as { error?: string };
+    if (parsed && typeof parsed.error === 'string') {
+      extracted = parsed.error;
+    }
+  } catch {
+    // Mantém texto original quando não for JSON estruturado
+  }
+
+  if (/Missing or insufficient permissions/i.test(extracted)) {
+    return 'Permissão insuficiente no Firebase para concluir esta ação.';
+  }
+  if (/offline|network/i.test(extracted)) {
+    return 'Sem conexão estável com o servidor. Verifique sua internet e tente novamente.';
+  }
+  return 'Não foi possível salvar a alteração no servidor. Tente novamente.';
+}
+
 const ROLE_LABELS: Record<UserRole, string> = {
   visitante: 'Visitante (Apresentação)',
   professor: 'Professor',
@@ -183,6 +221,10 @@ export default function App() {
   const previousStatusRef = useRef<AccountStatus | null>(null);
   const visitorModeRef = useRef(visitorMode);
   visitorModeRef.current = visitorMode;
+  const manualLoginActiveRef = useRef(false);
+  const accountUnsubRef = useRef<(() => void) | null>(null);
+  const workspaceRequestIdRef = useRef(0);
+  const loadedWorkspaceKeyRef = useRef<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -220,14 +262,21 @@ export default function App() {
     [showToast]
   );
 
-  const loadAuthorizedWorkspace = useCallback(async (acc: UserAccount) => {
+  const loadAuthorizedWorkspace = useCallback(async (acc: UserAccount, forceReload = false) => {
     if (acc.status !== 'autorizado' || acc.role === 'pendente') {
+      loadedWorkspaceKeyRef.current = null;
       setPlanos([]);
       setUserAccounts([]);
       setRoleAssignments([]);
       return;
     }
 
+    const nextKey = `${acc.uid}:${acc.role}:${acc.status}`;
+    if (!forceReload && loadedWorkspaceKeyRef.current === nextKey) {
+      return;
+    }
+
+    const reqId = ++workspaceRequestIdRef.current;
     setSyncError('');
     try {
       const [loadedPlans, loadedConfig, loadedVideos] = await Promise.all([
@@ -235,6 +284,8 @@ export default function App() {
         fetchActivityAccessConfig(),
         fetchCustomVideosMap(),
       ]);
+      if (reqId !== workspaceRequestIdRef.current) return;
+
       setPlanos(loadedPlans);
       setActivityConfig(loadedConfig);
       setCustomLibraryVideos(loadedVideos);
@@ -244,6 +295,7 @@ export default function App() {
           fetchSchoolInfo(),
           fetchSchoolClasses(),
         ]);
+        if (reqId !== workspaceRequestIdRef.current) return;
         setEscola({ info: schoolInfo, turmas: schoolClasses });
       }
 
@@ -252,16 +304,19 @@ export default function App() {
           listUserAccounts(),
           listRoleAssignments(),
         ]);
+        if (reqId !== workspaceRequestIdRef.current) return;
         setUserAccounts(usersList);
         setRoleAssignments(assignmentsList);
       }
 
+      loadedWorkspaceKeyRef.current = nextKey;
       setProfConta((prev) => ({
         ...prev,
         nome: acc.displayName || prev.nome,
       }));
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      if (reqId !== workspaceRequestIdRef.current) return;
+      const msg = formatActionError(err);
       setSyncError(msg);
     }
   }, []);
@@ -270,10 +325,17 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
         previousStatusRef.current = null;
+        loadedWorkspaceKeyRef.current = null;
         setAccount(null);
         setPlanos([]);
         setUserAccounts([]);
         setRoleAssignments([]);
+        setAuthReady(true);
+        return;
+      }
+
+      // Se handleGoogleLogin já estiver processando este popup, evita chamada duplicada ao Firestore
+      if (manualLoginActiveRef.current) {
         setAuthReady(true);
         return;
       }
@@ -295,7 +357,7 @@ export default function App() {
       } catch (err) {
         setAuthError(
           err instanceof Error
-            ? err.message
+            ? formatActionError(err)
             : 'Não foi possível verificar sua conta no momento.'
         );
       } finally {
@@ -315,6 +377,7 @@ export default function App() {
       if (!nextAcc) {
         if (previousStatusRef.current !== null) {
           previousStatusRef.current = null;
+          loadedWorkspaceKeyRef.current = null;
           setAccount(null);
           setPlanos([]);
           setUserAccounts([]);
@@ -339,12 +402,13 @@ export default function App() {
         notifyStatusTransition(prevStatus, nextAcc);
 
         if (nextAcc.status === 'autorizado' && nextAcc.role !== 'pendente') {
-          void loadAuthorizedWorkspace(nextAcc);
+          void loadAuthorizedWorkspace(nextAcc, true);
           if (!visitorModeRef.current) {
             setShowWelcomeScreen(false);
             setActiveView(ROLE_DEFAULT_VIEW[nextAcc.role]);
           }
         } else if (nextAcc.status === 'recusado' || nextAcc.status === 'suspenso') {
+          loadedWorkspaceKeyRef.current = null;
           setPlanos([]);
           setUserAccounts([]);
           setRoleAssignments([]);
@@ -352,7 +416,13 @@ export default function App() {
       }
     });
 
-    return unsubscribe;
+    accountUnsubRef.current = unsubscribe;
+    return () => {
+      if (accountUnsubRef.current === unsubscribe) {
+        accountUnsubRef.current = null;
+      }
+      unsubscribe();
+    };
   }, [authReady, liveAccountUid, loadAuthorizedWorkspace, notifyStatusTransition, showToast]);
 
   useEffect(() => {
@@ -430,6 +500,7 @@ export default function App() {
   const handleGoogleLogin = async (intendedPortal: 'gestor' | 'docente_discente') => {
     setAuthError('');
     setAuthLoading(true);
+    manualLoginActiveRef.current = true;
     try {
       const result = await signInWithPopup(auth, googleProvider);
       const synced = await syncSignedInUserProfile(result.user);
@@ -454,7 +525,7 @@ export default function App() {
         return;
       }
 
-      await loadAuthorizedWorkspace(synced);
+      await loadAuthorizedWorkspace(synced, true);
 
       if (intendedPortal === 'gestor' && synced.role !== 'gestor') {
         setAuthError(
@@ -469,10 +540,11 @@ export default function App() {
       showToast(`Acesso autorizado como ${ROLE_LABELS[synced.role]}.`);
     } catch (err) {
       const code = (err as { code?: string })?.code;
-      if (code !== 'auth/popup-closed-by-user') {
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
         setAuthError('Não foi possível concluir o login com o Google. Tente novamente.');
       }
     } finally {
+      manualLoginActiveRef.current = false;
       setAuthLoading(false);
     }
   };
@@ -495,14 +567,27 @@ export default function App() {
 
   const handleSignOut = async () => {
     previousStatusRef.current = null;
-    await signOut(auth);
-    setAccount(null);
-    setVisitorMode(false);
-    setAuthError('');
-    setAccessDecisionNotice(null);
-    setShowWelcomeScreen(true);
-    setActiveView('inicio');
-    showToast('Sessão encerrada com segurança.');
+    loadedWorkspaceKeyRef.current = null;
+    if (accountUnsubRef.current) {
+      accountUnsubRef.current();
+      accountUnsubRef.current = null;
+    }
+    try {
+      await signOut(auth);
+      setAccount(null);
+      setVisitorMode(false);
+      setPlanos([]);
+      setUserAccounts([]);
+      setRoleAssignments([]);
+      setAuthError('');
+      setSyncError('');
+      setAccessDecisionNotice(null);
+      setShowWelcomeScreen(true);
+      setActiveView('inicio');
+      showToast('Sessão encerrada com segurança.');
+    } catch (err) {
+      showToast(formatActionError(err));
+    }
   };
 
   const handleRefreshAuthorization = async () => {
@@ -517,90 +602,142 @@ export default function App() {
 
       if (synced.status === 'autorizado' && synced.role !== 'pendente') {
         notifyStatusTransition(prevStatus || 'pendente', synced);
-        await loadAuthorizedWorkspace(synced);
+        await loadAuthorizedWorkspace(synced, true);
         setActiveView(ROLE_DEFAULT_VIEW[synced.role]);
       } else if (synced.status === 'recusado') {
         notifyStatusTransition(prevStatus || 'pendente', synced);
       } else {
         showToast('Seu pedido ainda aguarda análise pelo Gestor Escolar.');
       }
+    } catch (err) {
+      showToast(formatActionError(err));
     } finally {
       setAuthLoading(false);
     }
   };
 
   // --- Handlers de Conteúdo e Autorização ---
-  const handleAddCustomVideo = async (itemId: string, video: YouTubeVideoRef) => {
-    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
-    const created = await addCustomVideoToFirestore(itemId, video, account.uid);
-    setCustomLibraryVideos((prev) => ({
-      ...prev,
-      [itemId]: [...(prev[itemId] || []), created],
-    }));
-  };
-
-  const handleRemoveCustomVideo = async (itemId: string, videoId: string) => {
-    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
-    const target = (customLibraryVideos[itemId] || []).find((v) => v.id === videoId);
-    if (target?.docId) {
-      await deleteCustomVideoFromFirestore(target.docId);
+  const handleAddCustomVideo = async (
+    itemId: string,
+    video: YouTubeVideoRef
+  ): Promise<boolean> => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return false;
+    try {
+      const created = await addCustomVideoToFirestore(itemId, video, account.uid);
+      setCustomLibraryVideos((prev) => ({
+        ...prev,
+        [itemId]: [...(prev[itemId] || []), created],
+      }));
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
     }
-    setCustomLibraryVideos((prev) => ({
-      ...prev,
-      [itemId]: (prev[itemId] || []).filter((v) => v.id !== videoId),
-    }));
   };
 
-  const handleSavePlan = async (plan: LessonPlan, isEdit: boolean) => {
-    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
-    const saved = await saveLessonPlanToFirestore(plan, account.uid, isEdit);
-    setPlanos((prev) =>
-      isEdit ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev]
-    );
-    showToast(isEdit ? 'Plano atualizado e salvo no banco!' : 'Plano criado e salvo!');
+  const handleRemoveCustomVideo = async (itemId: string, videoId: string): Promise<boolean> => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return false;
+    const target = (customLibraryVideos[itemId] || []).find((v) => v.id === videoId);
+    try {
+      if (target?.docId) {
+        await deleteCustomVideoFromFirestore(target.docId);
+      }
+      setCustomLibraryVideos((prev) => ({
+        ...prev,
+        [itemId]: (prev[itemId] || []).filter((v) => v.id !== videoId),
+      }));
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
+    }
   };
 
-  const handleTogglePlanAuthorization = async (planId: string, liberada: boolean) => {
-    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
+  const handleSavePlan = async (plan: LessonPlan, isEdit: boolean): Promise<boolean> => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return false;
+    try {
+      const saved = await saveLessonPlanToFirestore(plan, account.uid, isEdit);
+      setPlanos((prev) =>
+        isEdit ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev]
+      );
+      showToast(isEdit ? 'Plano atualizado e salvo no banco!' : 'Plano criado e salvo!');
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
+    }
+  };
+
+  const handleTogglePlanAuthorization = async (
+    planId: string,
+    liberada: boolean
+  ): Promise<boolean> => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return false;
     const authorName = profConta.nome || account.displayName;
-    await toggleLessonPlanAuthorization(planId, liberada, authorName);
-    setPlanos((prev) =>
-      prev.map((p) =>
-        p.id === planId
-          ? { ...p, liberadaParaAlunos: liberada, autorizadoPor: liberada ? authorName : '' }
-          : p
-      )
-    );
-    showToast(
-      liberada
-        ? 'Atividade liberada para os estudantes!'
-        : 'Atividade bloqueada para acesso antecipado.'
-    );
+    try {
+      await toggleLessonPlanAuthorization(planId, liberada, authorName);
+      setPlanos((prev) =>
+        prev.map((p) =>
+          p.id === planId
+            ? { ...p, liberadaParaAlunos: liberada, autorizadoPor: liberada ? authorName : '' }
+            : p
+        )
+      );
+      showToast(
+        liberada
+          ? 'Atividade liberada para os estudantes!'
+          : 'Atividade bloqueada para acesso antecipado.'
+      );
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
+    }
   };
 
-  const handleDeletePlan = async (id: string) => {
-    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
-    await deleteLessonPlanFromFirestore(id);
-    setPlanos((prev) => prev.filter((p) => p.id !== id));
-    showToast('Plano removido.');
+  const handleDeletePlan = async (id: string): Promise<boolean> => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return false;
+    try {
+      await deleteLessonPlanFromFirestore(id);
+      setPlanos((prev) => prev.filter((p) => p.id !== id));
+      showToast('Plano removido.');
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
+    }
   };
 
-  const handleUpdateActivityConfig = async (nextConfig: ActivityAccessConfig) => {
-    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
-    const saved = await saveActivityAccessConfig(nextConfig);
-    setActivityConfig(saved);
-    showToast('Permissões de acesso dos estudantes atualizadas!');
+  const handleUpdateActivityConfig = async (
+    nextConfig: ActivityAccessConfig
+  ): Promise<boolean> => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return false;
+    try {
+      const saved = await saveActivityAccessConfig(nextConfig);
+      setActivityConfig(saved);
+      showToast('Permissões de acesso dos estudantes atualizadas!');
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
+    }
   };
 
-  const handleSeedExamples = async () => {
-    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
-    await seedExamplePlansAndConfig(
-      account.uid,
-      profConta.nome || account.displayName,
-      effectiveRole === 'gestor'
-    );
-    await loadAuthorizedWorkspace(account);
-    showToast('Atividades de exemplo carregadas (1 liberada e 1 bloqueada).');
+  const handleSeedExamples = async (): Promise<boolean> => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return false;
+    try {
+      await seedExamplePlansAndConfig(
+        account.uid,
+        profConta.nome || account.displayName,
+        effectiveRole === 'gestor'
+      );
+      await loadAuthorizedWorkspace(account, true);
+      showToast('Atividades de exemplo carregadas (1 liberada e 1 bloqueada).');
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
+    }
   };
 
   const handleCreateRoleAssignment = async (input: {
@@ -609,42 +746,60 @@ export default function App() {
     role: 'gestor' | 'professor' | 'estudante';
     etapa: UserStage;
     turmaNome: string;
-  }) => {
-    if (!account || effectiveRole !== 'gestor') return;
-    const created = await createRoleAssignment(input, account.uid);
-    setRoleAssignments((prev) => [created, ...prev]);
+  }): Promise<boolean> => {
+    if (!account || effectiveRole !== 'gestor') return false;
+    try {
+      const created = await createRoleAssignment(input, account.uid);
+      setRoleAssignments((prev) => [created, ...prev]);
 
-    const matchingUser = userAccounts.find(
-      (u) => u.email.trim().toLowerCase() === created.email && u.status !== 'autorizado'
-    );
-    if (matchingUser) {
-      const updates = {
-        role: created.role,
-        status: 'autorizado' as AccountStatus,
-        turmaNome: created.turmaNome,
-        etapa: created.etapa,
-      };
-      await updateUserRoleByGestor(matchingUser.uid, updates);
-      setUserAccounts((prev) =>
-        prev.map((u) => (u.uid === matchingUser.uid ? { ...u, ...updates } : u))
+      const matchingUser = userAccounts.find(
+        (u) => u.email.trim().toLowerCase() === created.email && u.status !== 'autorizado'
       );
+      if (matchingUser) {
+        const updates = {
+          role: created.role,
+          status: 'autorizado' as AccountStatus,
+          turmaNome: created.turmaNome,
+          etapa: created.etapa,
+        };
+        await updateUserRoleByGestor(matchingUser.uid, updates);
+        setUserAccounts((prev) =>
+          prev.map((u) => (u.uid === matchingUser.uid ? { ...u, ...updates } : u))
+        );
+      }
+
+      showToast(`E-mail ${created.email} pré-designado como ${ROLE_LABELS[created.role]}.`);
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
     }
-
-    showToast(`E-mail ${created.email} pré-designado como ${ROLE_LABELS[created.role]}.`);
   };
 
-  const handleToggleRoleAssignment = async (id: string, ativo: boolean) => {
-    if (!account || effectiveRole !== 'gestor') return;
-    await toggleRoleAssignmentActive(id, ativo);
-    setRoleAssignments((prev) => prev.map((a) => (a.id === id ? { ...a, ativo } : a)));
-    showToast(ativo ? 'Designação reativada.' : 'Designação desativada.');
+  const handleToggleRoleAssignment = async (id: string, ativo: boolean): Promise<boolean> => {
+    if (!account || effectiveRole !== 'gestor') return false;
+    try {
+      await toggleRoleAssignmentActive(id, ativo);
+      setRoleAssignments((prev) => prev.map((a) => (a.id === id ? { ...a, ativo } : a)));
+      showToast(ativo ? 'Designação reativada.' : 'Designação desativada.');
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
+    }
   };
 
-  const handleDeleteRoleAssignment = async (id: string) => {
-    if (!account || effectiveRole !== 'gestor') return;
-    await deleteRoleAssignment(id);
-    setRoleAssignments((prev) => prev.filter((a) => a.id !== id));
-    showToast('Pré-autorização removida.');
+  const handleDeleteRoleAssignment = async (id: string): Promise<boolean> => {
+    if (!account || effectiveRole !== 'gestor') return false;
+    try {
+      await deleteRoleAssignment(id);
+      setRoleAssignments((prev) => prev.filter((a) => a.id !== id));
+      showToast('Pré-autorização removida.');
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
+    }
   };
 
   const handleUpdateUserRole = async (
@@ -655,57 +810,93 @@ export default function App() {
       turmaNome: string;
       etapa: UserStage;
     }
-  ) => {
-    if (!account || effectiveRole !== 'gestor') return;
-    await updateUserRoleByGestor(uid, updates);
-    setUserAccounts((prev) => prev.map((u) => (u.uid === uid ? { ...u, ...updates } : u)));
-    if (updates.status === 'recusado') {
-      showToast('Pedido de acesso recusado.');
-    } else if (updates.status === 'suspenso') {
-      showToast('Acesso bloqueado/suspenso.');
-    } else {
-      showToast('Permissão do usuário atualizada com sucesso!');
+  ): Promise<boolean> => {
+    if (!account || effectiveRole !== 'gestor') return false;
+    try {
+      await updateUserRoleByGestor(uid, updates);
+      setUserAccounts((prev) => prev.map((u) => (u.uid === uid ? { ...u, ...updates } : u)));
+      if (updates.status === 'recusado') {
+        showToast('Pedido de acesso recusado.');
+      } else if (updates.status === 'suspenso') {
+        showToast('Acesso bloqueado/suspenso.');
+      } else {
+        showToast('Permissão do usuário atualizada com sucesso!');
+      }
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
     }
   };
 
-  const handleDeleteUserAccount = async (uid: string) => {
-    if (!account || effectiveRole !== 'gestor' || uid === account.uid) return;
-    await deleteUserAccountByGestor(uid);
-    setUserAccounts((prev) => prev.filter((u) => u.uid !== uid));
-    showToast('Registro apagado do histórico de acessos.');
+  const handleDeleteUserAccount = async (uid: string): Promise<boolean> => {
+    if (!account || effectiveRole !== 'gestor' || uid === account.uid) return false;
+    try {
+      await deleteUserAccountByGestor(uid);
+      setUserAccounts((prev) => prev.filter((u) => u.uid !== uid));
+      showToast('Registro apagado do histórico de acessos.');
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
+    }
   };
 
-  const handleClearAccessHistory = async () => {
-    if (!account || effectiveRole !== 'gestor') return;
+  const handleClearAccessHistory = async (): Promise<boolean> => {
+    if (!account || effectiveRole !== 'gestor') return false;
     const targets = userAccounts.filter(
       (u) => u.uid !== account.uid && (u.status === 'recusado' || u.status === 'suspenso')
     );
-    if (targets.length === 0) return;
-    await Promise.all(targets.map((u) => deleteUserAccountByGestor(u.uid)));
-    const targetIds = new Set(targets.map((t) => t.uid));
-    setUserAccounts((prev) => prev.filter((u) => !targetIds.has(u.uid)));
-    showToast('Registros recusados e bloqueados removidos do histórico.');
+    if (targets.length === 0) return true;
+    try {
+      await Promise.all(targets.map((u) => deleteUserAccountByGestor(u.uid)));
+      const targetIds = new Set(targets.map((t) => t.uid));
+      setUserAccounts((prev) => prev.filter((u) => !targetIds.has(u.uid)));
+      showToast('Registros recusados e bloqueados removidos do histórico.');
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
+    }
   };
 
-  const handleUpdateSchoolInfo = async (info: SchoolInfo) => {
-    if (!account || effectiveRole !== 'gestor') return;
-    await saveSchoolInfo(info, account.uid);
-    setEscola((prev) => ({ ...prev, info }));
-    showToast('Informações da instituição salvas.');
+  const handleUpdateSchoolInfo = async (info: SchoolInfo): Promise<boolean> => {
+    if (!account || effectiveRole !== 'gestor') return false;
+    try {
+      await saveSchoolInfo(info, account.uid);
+      setEscola((prev) => ({ ...prev, info }));
+      showToast('Informações da instituição salvas.');
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
+    }
   };
 
-  const handleAddClass = async (turma: SchoolClass) => {
-    if (!account || effectiveRole !== 'gestor') return;
-    await addSchoolClassToFirestore(turma, account.uid);
-    setEscola((prev) => ({ ...prev, turmas: [...prev.turmas, turma] }));
-    showToast('Turma adicionada.');
+  const handleAddClass = async (turma: SchoolClass): Promise<boolean> => {
+    if (!account || effectiveRole !== 'gestor') return false;
+    try {
+      await addSchoolClassToFirestore(turma, account.uid);
+      setEscola((prev) => ({ ...prev, turmas: [...prev.turmas, turma] }));
+      showToast('Turma adicionada.');
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
+    }
   };
 
-  const handleDeleteClass = async (id: string) => {
-    if (!account || effectiveRole !== 'gestor') return;
-    await deleteSchoolClassFromFirestore(id);
-    setEscola((prev) => ({ ...prev, turmas: prev.turmas.filter((t) => t.id !== id) }));
-    showToast('Turma removida.');
+  const handleDeleteClass = async (id: string): Promise<boolean> => {
+    if (!account || effectiveRole !== 'gestor') return false;
+    try {
+      await deleteSchoolClassFromFirestore(id);
+      setEscola((prev) => ({ ...prev, turmas: prev.turmas.filter((t) => t.id !== id) }));
+      showToast('Turma removida.');
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
+    }
   };
 
   const allNavLinks: Array<{ id: ViewId; label: string }> = [
@@ -1425,166 +1616,176 @@ export default function App() {
           </div>
         )}
 
-        {activeView === 'previa' && allowedViews.includes('previa') && (
-          <VisitorPreviewView onRequestLogin={() => setShowWelcomeScreen(true)} />
-        )}
+        <Suspense
+          fallback={
+            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 text-sm font-semibold text-[var(--es-muted)]">
+              Carregando módulo...
+            </div>
+          }
+        >
+          {activeView === 'previa' && allowedViews.includes('previa') && (
+            <VisitorPreviewView onRequestLogin={() => setShowWelcomeScreen(true)} />
+          )}
 
-        {activeView === 'biblioteca' && allowedViews.includes('biblioteca') && (
-          <BibliotecaView
-            items={BIBLIOTECA_INICIAL}
-            customVideosMap={customLibraryVideos}
-            onAddCustomVideo={handleAddCustomVideo}
-            onRemoveCustomVideo={handleRemoveCustomVideo}
-            onProject={setProjectionPayload}
-            onUseInPlan={(item) => {
-              if (effectiveRole !== 'professor' && effectiveRole !== 'gestor') {
-                showToast('Apenas professores podem criar planos de aula.');
-                return;
-              }
-              setDraftFromLibrary(item);
-              navigateTo('professor');
-              showToast('Conteúdo carregado no editor de plano!');
-            }}
-            onNotify={showToast}
-          />
-        )}
-
-        {activeView === 'professor' &&
-          (effectiveRole === 'professor' || effectiveRole === 'gestor') && (
-            <ProfessorView
-              planos={planos}
-              libraryItems={BIBLIOTECA_INICIAL}
+          {activeView === 'biblioteca' && allowedViews.includes('biblioteca') && (
+            <BibliotecaView
+              items={BIBLIOTECA_INICIAL}
               customVideosMap={customLibraryVideos}
-              profConta={profConta}
-              activityConfig={activityConfig}
-              draftFromLibrary={draftFromLibrary}
-              onClearDraft={() => setDraftFromLibrary(null)}
-              onSavePlan={handleSavePlan}
-              onTogglePlanAuthorization={handleTogglePlanAuthorization}
-              onDeletePlan={handleDeletePlan}
-              onUpdateActivityConfig={handleUpdateActivityConfig}
-              onSeedExamples={handleSeedExamples}
-              onSaveProfile={(profile) => {
-                setProfConta(profile);
-                showToast('Assinatura docente atualizada.');
-              }}
+              onAddCustomVideo={handleAddCustomVideo}
+              onRemoveCustomVideo={handleRemoveCustomVideo}
               onProject={setProjectionPayload}
+              onUseInPlan={(item) => {
+                if (effectiveRole !== 'professor' && effectiveRole !== 'gestor') {
+                  showToast('Apenas professores podem criar planos de aula.');
+                  return;
+                }
+                setDraftFromLibrary(item);
+                navigateTo('professor');
+                showToast('Conteúdo carregado no editor de plano!');
+              }}
               onNotify={showToast}
             />
           )}
 
-        {activeView === 'estudante' && allowedViews.includes('estudante') && (
-          <EstudanteView
-            planos={planos}
-            libraryItems={BIBLIOTECA_INICIAL}
-            customVideosMap={customLibraryVideos}
-            quizzes={QUIZZES}
-            signItems={SIGN_PRACTICE_ITEMS}
-            activityConfig={activityConfig}
-            isTeacherPreview={effectiveRole === 'professor' || effectiveRole === 'gestor'}
-            quizIndex={quizIndex}
-            onChangeQuizIndex={setQuizIndex}
-            onProject={setProjectionPayload}
-          />
-        )}
+          {activeView === 'professor' &&
+            (effectiveRole === 'professor' || effectiveRole === 'gestor') && (
+              <ProfessorView
+                planos={planos}
+                libraryItems={BIBLIOTECA_INICIAL}
+                customVideosMap={customLibraryVideos}
+                profConta={profConta}
+                activityConfig={activityConfig}
+                draftFromLibrary={draftFromLibrary}
+                onClearDraft={() => setDraftFromLibrary(null)}
+                onSavePlan={handleSavePlan}
+                onTogglePlanAuthorization={handleTogglePlanAuthorization}
+                onDeletePlan={handleDeletePlan}
+                onUpdateActivityConfig={handleUpdateActivityConfig}
+                onSeedExamples={handleSeedExamples}
+                onSaveProfile={(profile) => {
+                  setProfConta(profile);
+                  showToast('Assinatura docente atualizada.');
+                }}
+                onProject={setProjectionPayload}
+                onNotify={showToast}
+              />
+            )}
 
-        {activeView === 'escola' && effectiveRole === 'gestor' && account && (
-          <EscolaView
-            escola={escola}
-            planosCount={planos.length}
-            currentUid={account.uid}
-            userAccounts={userAccounts}
-            roleAssignments={roleAssignments}
-            onCreateRoleAssignment={handleCreateRoleAssignment}
-            onToggleRoleAssignment={handleToggleRoleAssignment}
-            onDeleteRoleAssignment={handleDeleteRoleAssignment}
-            onUpdateUserRole={handleUpdateUserRole}
-            onDeleteUserAccount={handleDeleteUserAccount}
-            onClearAccessHistory={handleClearAccessHistory}
-            onUpdateInfo={handleUpdateSchoolInfo}
-            onAddClass={handleAddClass}
-            onDeleteClass={handleDeleteClass}
-          />
-        )}
+          {activeView === 'estudante' && allowedViews.includes('estudante') && (
+            <EstudanteView
+              planos={planos}
+              libraryItems={BIBLIOTECA_INICIAL}
+              customVideosMap={customLibraryVideos}
+              quizzes={QUIZZES}
+              signItems={SIGN_PRACTICE_ITEMS}
+              activityConfig={activityConfig}
+              isTeacherPreview={effectiveRole === 'professor' || effectiveRole === 'gestor'}
+              quizIndex={quizIndex}
+              onChangeQuizIndex={setQuizIndex}
+              onProject={setProjectionPayload}
+            />
+          )}
 
-        {activeView === 'sobre' && (
-          <section aria-labelledby="titulo-sobre" className="space-y-6">
-            <div>
-              <h1
-                id="titulo-sobre"
-                className="text-2xl sm:text-3xl font-extrabold text-[var(--es-blue-dark)] tracking-tight"
-              >
-                Sobre o Projeto e Proposta Pedagógica
-              </h1>
-              <p className="mt-1.5 text-sm sm:text-base text-[var(--es-muted)] max-w-2xl">
-                Iniciativa acadêmica e de extensão universitária voltada à democratização da Libras
-                na Educação Básica brasileira.
-              </p>
-            </div>
+          {activeView === 'escola' && effectiveRole === 'gestor' && account && (
+            <EscolaView
+              escola={escola}
+              planosCount={planos.length}
+              currentUid={account.uid}
+              userAccounts={userAccounts}
+              roleAssignments={roleAssignments}
+              onCreateRoleAssignment={handleCreateRoleAssignment}
+              onToggleRoleAssignment={handleToggleRoleAssignment}
+              onDeleteRoleAssignment={handleDeleteRoleAssignment}
+              onUpdateUserRole={handleUpdateUserRole}
+              onDeleteUserAccount={handleDeleteUserAccount}
+              onClearAccessHistory={handleClearAccessHistory}
+              onUpdateInfo={handleUpdateSchoolInfo}
+              onAddClass={handleAddClass}
+              onDeleteClass={handleDeleteClass}
+            />
+          )}
 
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              <article className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 space-y-3">
-                <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">
-                  Princípios Linguísticos: Libras não é português sinalizado
-                </h2>
-                <p className="text-sm text-[var(--es-muted)] leading-relaxed">
-                  A Lei nº 10.436/2002 e o Decreto nº 5.626/2005 reconhecem a Libras como meio legal
-                  de comunicação e expressão, com sistema linguístico próprio.
+          {activeView === 'sobre' && (
+            <section aria-labelledby="titulo-sobre" className="space-y-6">
+              <div>
+                <h1
+                  id="titulo-sobre"
+                  className="text-2xl sm:text-3xl font-extrabold text-[var(--es-blue-dark)] tracking-tight"
+                >
+                  Sobre o Projeto e Proposta Pedagógica
+                </h1>
+                <p className="mt-1.5 text-sm sm:text-base text-[var(--es-muted)] max-w-2xl">
+                  Iniciativa acadêmica e de extensão universitária voltada à democratização da
+                  Libras na Educação Básica brasileira.
                 </p>
-                <p className="text-sm text-[var(--es-muted)] leading-relaxed">
-                  O <strong className="text-[var(--es-text)]">português sinalizado</strong> consiste
-                  em usar sinais seguindo a ordem linear da língua portuguesa — prática que
-                  descaracteriza a Libras e dificulta a compreensão real pela comunidade surda.
-                </p>
-                <ul className="list-disc pl-5 space-y-1.5 text-sm text-[var(--es-muted)]">
-                  <li>
-                    <strong className="text-[var(--es-text)]">
-                      Estrutura espacial e direcionalidade:
-                    </strong>{' '}
-                    uso de referentes no espaço de sinalização.
-                  </li>
-                  <li>
-                    <strong className="text-[var(--es-text)]">
-                      Expressões não-manuais (ENM):
-                    </strong>{' '}
-                    movimentos de sobrancelha, cabeça e tronco com valor sintático.
-                  </li>
-                  <li>
-                    <strong className="text-[var(--es-text)]">
-                      Classificadores e simultaneidade:
-                    </strong>{' '}
-                    representação visual de formas, deslocamentos e relações científicas.
-                  </li>
-                </ul>
-              </article>
+              </div>
 
-              <article className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 space-y-4">
-                <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">
-                  Governança de Acessos e Segurança Pedagógica
-                </h2>
-                <ul className="list-disc pl-5 space-y-1.5 text-sm text-[var(--es-muted)]">
-                  <li>
-                    Acesso separado para o <strong>Gestor Escolar</strong>, responsável por designar
-                    quem é Professor e quem é Estudante.
-                  </li>
-                  <li>
-                    Estudantes só visualizam atividades, quizzes e sinais expressamente liberados pelo
-                    professor na aula.
-                  </li>
-                  <li>
-                    Alto Contraste, controle de tamanho de letra, redução de animações e modo escuro.
-                  </li>
-                  <li>
-                    Proteção de dados de menores: sem coleta de notas individuais nem rankings
-                    públicos.
-                  </li>
-                </ul>
-              </article>
-            </div>
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                <article className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 space-y-3">
+                  <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">
+                    Princípios Linguísticos: Libras não é português sinalizado
+                  </h2>
+                  <p className="text-sm text-[var(--es-muted)] leading-relaxed">
+                    A Lei nº 10.436/2002 e o Decreto nº 5.626/2005 reconhecem a Libras como meio
+                    legal de comunicação e expressão, com sistema linguístico próprio.
+                  </p>
+                  <p className="text-sm text-[var(--es-muted)] leading-relaxed">
+                    O <strong className="text-[var(--es-text)]">português sinalizado</strong>{' '}
+                    consiste em usar sinais seguindo a ordem linear da língua portuguesa — prática
+                    que descaracteriza a Libras e dificulta a compreensão real pela comunidade
+                    surda.
+                  </p>
+                  <ul className="list-disc pl-5 space-y-1.5 text-sm text-[var(--es-muted)]">
+                    <li>
+                      <strong className="text-[var(--es-text)]">
+                        Estrutura espacial e direcionalidade:
+                      </strong>{' '}
+                      uso de referentes no espaço de sinalização.
+                    </li>
+                    <li>
+                      <strong className="text-[var(--es-text)]">
+                        Expressões não-manuais (ENM):
+                      </strong>{' '}
+                      movimentos de sobrancelha, cabeça e tronco com valor sintático.
+                    </li>
+                    <li>
+                      <strong className="text-[var(--es-text)]">
+                        Classificadores e simultaneidade:
+                      </strong>{' '}
+                      representação visual de formas, deslocamentos e relações científicas.
+                    </li>
+                  </ul>
+                </article>
 
-            <SourcesCatalogSection />
-          </section>
-        )}
+                <article className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 space-y-4">
+                  <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">
+                    Governança de Acessos e Segurança Pedagógica
+                  </h2>
+                  <ul className="list-disc pl-5 space-y-1.5 text-sm text-[var(--es-muted)]">
+                    <li>
+                      Acesso separado para o <strong>Gestor Escolar</strong>, responsável por
+                      designar quem é Professor e quem é Estudante.
+                    </li>
+                    <li>
+                      Estudantes só visualizam atividades, quizzes e sinais expressamente liberados
+                      pelo professor na aula.
+                    </li>
+                    <li>
+                      Alto Contraste, controle de tamanho de letra, redução de animações e modo
+                      escuro.
+                    </li>
+                    <li>
+                      Proteção de dados de menores: sem coleta de notas individuais nem rankings
+                      públicos.
+                    </li>
+                  </ul>
+                </article>
+              </div>
+
+              <SourcesCatalogSection />
+            </section>
+          )}
+        </Suspense>
       </main>
 
       {/* Rodapé */}
@@ -1634,10 +1835,14 @@ export default function App() {
       </footer>
 
       {/* Modal de Projeção em Sala */}
-      <ProjectionModal
-        payload={projectionPayload}
-        onClose={() => setProjectionPayload(null)}
-      />
+      {projectionPayload && (
+        <Suspense fallback={null}>
+          <ProjectionModal
+            payload={projectionPayload}
+            onClose={() => setProjectionPayload(null)}
+          />
+        </Suspense>
+      )}
 
       {/* Toast */}
       {toastMessage && (

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ExternalLink, Play, Trash2, Video } from 'lucide-react';
 import type { YouTubeVideoRef } from '../types/entresinais';
 import {
@@ -23,6 +23,11 @@ export function YouTubeVideoCard({
   const [showPlayer, setShowPlayer] = useState(defaultExpanded);
   const [thumbError, setThumbError] = useState(false);
 
+  useEffect(() => {
+    setShowPlayer(defaultExpanded);
+    setThumbError(false);
+  }, [video.id, defaultExpanded]);
+
   const watchUrl = video.url || buildYouTubeWatchUrl(video.id);
   const embedUrl = buildYouTubeEmbedUrl(video.id);
   const thumbUrl = buildYouTubeThumbnailUrl(video.id);
@@ -32,6 +37,7 @@ export function YouTubeVideoCard({
       {showPlayer ? (
         <div className="aspect-video w-full bg-[#0F2742]">
           <iframe
+            key={video.id}
             src={embedUrl}
             title={`Vídeo em Libras: ${video.titulo}`}
             className="h-full w-full border-0"
@@ -51,6 +57,8 @@ export function YouTubeVideoCard({
             <img
               src={thumbUrl}
               alt={`Miniatura da videoaula: ${video.titulo}`}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={() => setThumbError(true)}
               className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"

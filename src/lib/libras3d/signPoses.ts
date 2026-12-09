@@ -148,14 +148,14 @@ export const HAND_FLAT_TOGETHER: HandShapePose = {
 export const HAND_LETTER_D: HandShapePose = {
   id: 'LETTER_D',
   legenda: 'Letra D: indicador estendido e polegar fechado em círculo com os demais dedos (DIA)',
-  thumbForward: 0.58,
-  thumbTwist: 1.15,
-  thumbSplay: 0.1,
-  thumbCurl: 0.58,
+  thumbForward: 0.6,
+  thumbTwist: 0.6,
+  thumbSplay: 0.04,
+  thumbCurl: 0.34,
   index: { mcp: 0.02, pip: 0.02, dip: 0.02, spread: 0.05 },
-  middle: { mcp: 1.08, pip: 1.15, dip: 0.75, spread: 0 },
-  ring: { mcp: 1.14, pip: 1.18, dip: 0.78, spread: 0 },
-  pinky: { mcp: 1.18, pip: 1.2, dip: 0.8, spread: 0 },
+  middle: { mcp: 0.96, pip: 1.05, dip: 0.66, spread: 0 },
+  ring: { mcp: 1.03, pip: 1.1, dip: 0.7, spread: 0 },
+  pinky: { mcp: 1.08, pip: 1.14, dip: 0.74, spread: 0 },
 };
 
 /** Punho fechado com polegar estendido para cima (Tudo bem) */
@@ -170,6 +170,20 @@ export const HAND_THUMBS_UP: HandShapePose = {
   middle: { mcp: 1.52, pip: 1.58, dip: 1.18, spread: 0 },
   ring: { mcp: 1.54, pip: 1.58, dip: 1.18, spread: 0 },
   pinky: { mcp: 1.56, pip: 1.6, dip: 1.2, spread: 0 },
+};
+
+/** Mão esquerda em configuração "1" (apenas indicador estendido horizontalmente para apoiar a base da outra mão em Ajudar) */
+export const HAND_HELP_SUPPORT: HandShapePose = {
+  id: 'HELP_SUPPORT',
+  legenda: 'Apenas dedo indicador estendido horizontalmente como apoio sob a base da outra mão; demais dedos fechados',
+  thumbForward: 0.44,
+  thumbTwist: 0.92,
+  thumbSplay: 0.06,
+  thumbCurl: 0.56,
+  index: { mcp: 0.04, pip: 0.04, dip: 0.02, spread: 0 },
+  middle: { mcp: 1.48, pip: 1.54, dip: 1.14, spread: 0 },
+  ring: { mcp: 1.52, pip: 1.56, dip: 1.16, spread: 0 },
+  pinky: { mcp: 1.54, pip: 1.58, dip: 1.18, spread: 0 },
 };
 
 function easeInOut(t: number): number {
@@ -422,44 +436,56 @@ export function sampleSignPose(signId: string, rawProgress: number): SignPoseSam
 
   // 3. OBRIGADO / OBRIGADA (Incluir Tecnologia: HqAhzPbdn8w / _X2i1MXPCkA)
   if (signId === 'sign-obrigado') {
-    // Mão esquerda aberta apoiada horizontalmente sobre o centro do peito (conforme HqAhzPbdn8w)
-    const leftChestHeart: ArmPoseTarget = {
-      wristPos: [0.11, 1.13, 0.2],
-      handQuat: qFromHandAxes([-0.82, 0.45, 0.35], [-0.2, 0.22, -0.95]),
+    // Frame 1..2 de HqAhzPbdn8w: mão esquerda horizontal sobre o centro do peito (palma para o peito, polegar para cima)
+    const leftChestBase: ArmPoseTarget = {
+      wristPos: [0.135, 1.13, 0.195],
+      handQuat: qFromHandAxes([-0.82, 0.48, 0.3], [-0.15, 0.24, -0.96]),
       handShape: HAND_FLAT_THUMB_OUT,
     };
-    const approachPose: ArmPoseTarget = {
-      wristPos: [-0.06, 1.43, 0.25],
-      handQuat: qFromHandAxes([0.32, 0.9, 0.28], [-0.12, 0.25, -0.96]),
+    // Frame 3 / hqdefault de HqAhzPbdn8w: leve inclinação relaxada da mão esquerda no peito ao concluir
+    const leftChestFinish: ArmPoseTarget = {
+      wristPos: [0.115, 1.1, 0.22],
+      handQuat: qFromHandAxes([-0.74, 0.56, 0.37], [-0.1, 0.42, -0.9]),
       handShape: HAND_FLAT_THUMB_OUT,
     };
-    // Frame 2 de _X2i1MXPCkA / HqAhzPbdn8w: mão direita aberta toca a testa (palma voltada para a testa)
+
+    // Frame 1 (1.jpg de HqAhzPbdn8w): mão direita parte de baixo diante do lado direito do tronco
+    const rightStartLow: ArmPoseTarget = {
+      wristPos: [-0.17, 1.07, 0.24],
+      handQuat: qFromHandAxes([0.14, 0.9, 0.41], [0.88, -0.24, -0.41]),
+      handShape: HAND_FLAT_THUMB_OUT,
+    };
+    // Frame 2 (2.jpg de HqAhzPbdn8w): mão direita sobe à lateral direita da testa (dedos diagonais sem tampar os olhos)
     const foreheadTouch: ArmPoseTarget = {
-      wristPos: [-0.03, 1.48, 0.175],
-      handQuat: qFromHandAxes([0.3, 0.92, 0.24], [-0.14, 0.24, -0.96]),
+      wristPos: [-0.145, 1.475, 0.185],
+      handQuat: qFromHandAxes([0.66, 0.72, -0.2], [-0.18, 0.18, -0.97]),
       handShape: HAND_FLAT_THUMB_OUT,
     };
-    // Frame 3 / hqdefault de HqAhzPbdn8w: mão direita sai da testa para frente e levemente à direita
+    // Frame 3 / hqdefault de HqAhzPbdn8w: mão direita afasta-se da testa para frente e levemente à direita
     const forwardThank: ArmPoseTarget = {
-      wristPos: [-0.13, 1.43, 0.35],
-      handQuat: qFromHandAxes([0.46, 0.84, 0.28], [-0.22, 0.14, -0.96]),
+      wristPos: [-0.165, 1.43, 0.34],
+      handQuat: qFromHandAxes([0.64, 0.7, 0.32], [-0.18, -0.08, -0.98]),
       handShape: HAND_FLAT_THUMB_OUT,
     };
 
     if (stepIdx === 0) {
+      // Sobe do tronco até encostar na testa (0..0.45) e mantém toque nítido na testa (0.45..1.0)
+      const riseT = Math.min(1, t / 0.45);
       return {
         stepIdx,
         localT: t,
-        leftArm: leftChestHeart,
-        rightArm: lerpArm(approachPose, foreheadTouch, t),
-        headPitch: lerp(0, -0.02, t),
+        leftArm: leftChestBase,
+        rightArm: lerpArm(rightStartLow, foreheadTouch, easeInOut(riseT)),
+        headPitch: lerp(0.02, -0.02, riseT),
         headYaw: 0,
         eyebrowLift: 0.1,
         smileAmount: 0.78,
-        fingerLegend: 'Mão esquerda sobre o peito e mão direita aberta tocando a testa',
+        fingerLegend:
+          'Mão esquerda sobre o peito; mão direita sobe do tronco até tocar a lateral da testa',
         trajectoryPoints: [
-          [-0.06, 1.48, 0.26],
-          [-0.03, 1.56, 0.18],
+          [-0.17, 1.12, 0.24],
+          [-0.16, 1.34, 0.22],
+          [-0.1, 1.56, 0.17],
         ],
         trajectoryColor: 0xf59e0b,
       };
@@ -468,17 +494,18 @@ export function sampleSignPose(signId: string, rawProgress: number): SignPoseSam
     return {
       stepIdx,
       localT: t,
-      leftArm: leftChestHeart,
+      leftArm: lerpArm(leftChestBase, leftChestFinish, t),
       rightArm: lerpArm(foreheadTouch, forwardThank, t),
-      headPitch: lerp(-0.02, 0.11, Math.sin(t * Math.PI * 0.85)),
+      headPitch: lerp(-0.02, 0.1, Math.sin(t * Math.PI * 0.85)),
       headYaw: 0,
       eyebrowLift: 0.15,
       smileAmount: 0.9,
-      fingerLegend: 'Mão direita sai da testa para frente enquanto a esquerda apoia o peito',
+      fingerLegend:
+        'Mão direita sai da lateral da testa para frente enquanto a esquerda apoia o peito',
       trajectoryPoints: [
-        [-0.03, 1.56, 0.18],
-        [-0.08, 1.52, 0.27],
-        [-0.13, 1.47, 0.36],
+        [-0.1, 1.56, 0.17],
+        [-0.13, 1.52, 0.26],
+        [-0.15, 1.48, 0.36],
       ],
       trajectoryColor: 0x38bdf8,
     };
@@ -625,52 +652,61 @@ export function sampleSignPose(signId: string, rawProgress: number): SignPoseSam
   }
 
   // 6. AJUDA / AJUDAR (Incluir Tecnologia: nbWILiYKk5I)
-  // Frame de Ajudar (nbWILiYKk5I_hqdefault.jpg): mão direita aberta vertical com palma para frente + mão esquerda apoiando a base por baixo
+  // Frame 1 (1.jpg): mãos partem baixas junto ao tronco;
+  // Frame 2 / hqdefault: mão esquerda embaixo fecha os dedos deixando APENAS o dedo indicador estendido horizontalmente,
+  // enquanto a mão direita plana erguida (palma para frente/cima) apoia a base diretamente sobre esse dedo indicador.
+  const rightHelpLow: ArmPoseTarget = {
+    wristPos: [-0.095, 1.06, 0.235],
+    handQuat: qFromHandAxes([0.18, 0.98, -0.08], [-0.06, 0.1, 0.99]),
+    handShape: HAND_FLAT_TOGETHER,
+  };
+  const leftHelpLow: ArmPoseTarget = {
+    wristPos: [0.14, 1.045, 0.225],
+    handQuat: qFromHandAxes([-0.9, -0.08, 0.43], [0.1, 0.36, -0.93]),
+    handShape: HAND_HELP_SUPPORT,
+  };
+
   const rightHelpStart: ArmPoseTarget = {
-    wristPos: [-0.02, 1.17, 0.28],
-    handQuat: qFromHandAxes([0.06, 0.96, 0.26], [-0.12, -0.22, 0.97]),
-    handShape: HAND_FLAT_THUMB_OUT,
+    wristPos: [-0.012, 1.132, 0.285],
+    handQuat: qFromHandAxes([0.2, 0.94, -0.26], [-0.08, 0.28, 0.96]),
+    handShape: HAND_FLAT_TOGETHER,
   };
   const leftHelpSupportStart: ArmPoseTarget = {
-    wristPos: [0.04, 1.12, 0.27],
-    handQuat: qFromHandAxes([-0.88, 0.18, 0.44], [0.36, 0.84, -0.41]),
-    handShape: HAND_RELAXED,
+    wristPos: [0.095, 1.076, 0.255],
+    handQuat: qFromHandAxes([-0.97, -0.02, 0.24], [0.06, 0.36, -0.93]),
+    handShape: HAND_HELP_SUPPORT,
   };
+
   const rightHelpEnd: ArmPoseTarget = {
-    wristPos: [-0.02, 1.19, 0.4],
-    handQuat: qFromHandAxes([0.08, 0.84, 0.54], [-0.1, -0.52, 0.85]),
-    handShape: HAND_FLAT_THUMB_OUT,
+    wristPos: [-0.012, 1.158, 0.405],
+    handQuat: qFromHandAxes([0.2, 0.95, -0.22], [-0.08, 0.24, 0.97]),
+    handShape: HAND_FLAT_TOGETHER,
   };
   const leftHelpSupportEnd: ArmPoseTarget = {
-    ...leftHelpSupportStart,
-    wristPos: [0.04, 1.14, 0.39],
+    wristPos: [0.095, 1.102, 0.375],
+    handQuat: qFromHandAxes([-0.97, -0.02, 0.24], [0.06, 0.36, -0.93]),
+    handShape: HAND_HELP_SUPPORT,
   };
 
   if (stepIdx === 0) {
-    const settleL = lerpArm(
-      { ...leftHelpSupportStart, wristPos: [0.1, 1.1, 0.24] },
-      leftHelpSupportStart,
-      t
-    );
-    const settleR = lerpArm(
-      { ...rightHelpStart, wristPos: [-0.09, 1.2, 0.25] },
-      rightHelpStart,
-      t
-    );
+    // Sobe e apoia a mão direita sobre o dedo indicador estendido da mão esquerda (0..0.44) e sustenta (0.44..1.0)
+    const joinT = Math.min(1, t / 0.44);
+    const eJoin = easeInOut(joinT);
     return {
       stepIdx,
       localT: t,
-      leftArm: settleL,
-      rightArm: settleR,
-      headPitch: 0.04,
+      leftArm: lerpArm(leftHelpLow, leftHelpSupportStart, eJoin),
+      rightArm: lerpArm(rightHelpLow, rightHelpStart, eJoin),
+      headPitch: 0.03,
       headYaw: 0,
       eyebrowLift: 0.15,
-      smileAmount: 0.7,
+      smileAmount: 0.65,
       fingerLegend:
-        'Mão direita aberta erguida com palma para frente apoiada na base pela mão esquerda',
+        'Mão esquerda embaixo mostrando apenas o indicador estendido; mão direita plana apoiada sobre esse dedo',
       trajectoryPoints: [
-        [-0.08, 1.24, 0.26],
-        [-0.02, 1.23, 0.29],
+        [-0.14, 1.05, 0.21],
+        [-0.06, 1.13, 0.26],
+        [-0.012, 1.18, 0.29],
       ],
       trajectoryColor: 0xf59e0b,
     };
@@ -681,14 +717,14 @@ export function sampleSignPose(signId: string, rawProgress: number): SignPoseSam
     localT: t,
     leftArm: lerpArm(leftHelpSupportStart, leftHelpSupportEnd, t),
     rightArm: lerpArm(rightHelpStart, rightHelpEnd, t),
-    headPitch: lerp(0.04, 0.09, t),
+    headPitch: lerp(0.03, 0.08, t),
     headYaw: 0,
     eyebrowLift: 0.25,
-    smileAmount: 0.75,
-    fingerLegend: 'Conjunto das duas mãos avançando para frente ("Eu ajudo você")',
+    smileAmount: 0.72,
+    fingerLegend: 'Mão direita apoiada no indicador esquerdo avançando juntas à frente ("Eu ajudo você")',
     trajectoryPoints: [
-      [0, 1.2, 0.29],
-      [0, 1.21, 0.43],
+      [-0.012, 1.18, 0.29],
+      [-0.012, 1.2, 0.42],
     ],
     trajectoryColor: 0x2dd4bf,
   };

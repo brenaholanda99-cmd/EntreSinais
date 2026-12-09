@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -15,9 +15,14 @@ import {
   VISITOR_DEMO_QUIZZES,
   VISITOR_DEMO_VIDEO,
 } from '../data/visitorPreviewData';
-import { SignMotionPlayer } from './SignMotionPlayer';
-import { SourcesCatalogSection } from './SourcesCatalogSection';
 import { YouTubeVideoCard } from './YouTubeVideoCard';
+
+const SignMotionPlayer = lazy(() =>
+  import('./SignMotionPlayer').then((m) => ({ default: m.SignMotionPlayer }))
+);
+const SourcesCatalogSection = lazy(() =>
+  import('./SourcesCatalogSection').then((m) => ({ default: m.SourcesCatalogSection }))
+);
 
 interface VisitorPreviewViewProps {
   onRequestLogin: () => void;
@@ -155,7 +160,15 @@ export function VisitorPreviewView({ onRequestLogin }: VisitorPreviewViewProps) 
                     01. Demonstração em 3D interativo do sinal composto (Exemplo: &ldquo;
                     {sampleSign.sinalNome}&rdquo;)
                   </p>
-                  <SignMotionPlayer item={sampleSign} hideLabelSpoiler={false} />
+                  <Suspense
+                    fallback={
+                      <div className="rounded-xl border border-[var(--es-border)] bg-[#122740] aspect-[4/3] w-full flex items-center justify-center p-4 text-xs font-semibold text-white/80">
+                        Carregando intérprete 3D / 2D...
+                      </div>
+                    }
+                  >
+                    <SignMotionPlayer item={sampleSign} hideLabelSpoiler={false} />
+                  </Suspense>
                 </div>
 
                 <div className="space-y-2">
@@ -452,7 +465,17 @@ export function VisitorPreviewView({ onRequestLogin }: VisitorPreviewViewProps) 
       )}
 
       {/* Aba 3: Base de Dados, Referências e Fontes */}
-      {activeTab === 'fontes' && <SourcesCatalogSection />}
+      {activeTab === 'fontes' && (
+        <Suspense
+          fallback={
+            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 text-sm font-semibold text-[var(--es-muted)]">
+              Carregando catálogo de fontes...
+            </div>
+          }
+        >
+          <SourcesCatalogSection />
+        </Suspense>
+      )}
     </section>
   );
 }

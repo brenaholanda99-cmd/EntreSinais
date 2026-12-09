@@ -21,6 +21,8 @@ export function ProjectionModal({ payload, onClose }: ProjectionModalProps) {
 
   useEffect(() => {
     if (!payload) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (document.fullscreenElement) {
@@ -36,7 +38,10 @@ export function ProjectionModal({ payload, onClose }: ProjectionModalProps) {
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [payload, stepIndex, showVideoMode, onClose]);
 
   if (!payload) return null;
@@ -138,6 +143,7 @@ export function ProjectionModal({ payload, onClose }: ProjectionModalProps) {
             )}
             <div className="aspect-video w-full overflow-hidden rounded-xl border border-white/25 bg-black">
               <iframe
+                key={activeVideo.id}
                 src={buildYouTubeEmbedUrl(activeVideo.id)}
                 title={activeVideo.titulo}
                 className="h-full w-full border-0"

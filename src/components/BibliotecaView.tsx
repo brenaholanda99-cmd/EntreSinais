@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, MonitorPlay, Plus, Search, Video, X } from 'lucide-react';
 import type { LibraryItem, ProjectionPayload, YouTubeVideoRef } from '../types/entresinais';
 import { buildYouTubeWatchUrl, extractYouTubeId } from '../utils/youtube';
@@ -7,8 +7,8 @@ import { YouTubeVideoCard } from './YouTubeVideoCard';
 interface BibliotecaViewProps {
   items: LibraryItem[];
   customVideosMap: Record<string, YouTubeVideoRef[]>;
-  onAddCustomVideo: (itemId: string, video: YouTubeVideoRef) => void;
-  onRemoveCustomVideo: (itemId: string, videoId: string) => void;
+  onAddCustomVideo: (itemId: string, video: YouTubeVideoRef) => Promise<boolean> | void;
+  onRemoveCustomVideo: (itemId: string, videoId: string) => Promise<boolean> | void;
   onProject: (payload: ProjectionPayload) => void;
   onUseInPlan: (item: LibraryItem) => void;
   onNotify: (message: string) => void;
@@ -44,6 +44,23 @@ export function BibliotecaView({
   const [newVideoUrl, setNewVideoUrl] = useState('');
   const [newVideoTitle, setNewVideoTitle] = useState('');
   const [videoFormError, setVideoFormError] = useState('');
+  const [submittingVideo, setSubmittingVideo] = useState(false);
+
+  useEffect(() => {
+    if (!selectedItemId) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedItemId(null);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [selectedItemId]);
 
   const filtered = useMemo(() => {
     const termo = busca.trim().toLowerCase();
@@ -90,9 +107,9 @@ export function BibliotecaView({
     });
   };
 
-  const handleAttachYouTube = (e: React.FormEvent) => {
+  const handleAttachYouTube = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedItem) return;
+    if (!selectedItem || submittingVideo) return;
     const ytId = extractYouTubeId(newVideoUrl);
     if (!ytId) {
       setVideoFormError(
@@ -102,18 +119,25 @@ export function BibliotecaView({
     }
 
     setVideoFormError('');
-    onAddCustomVideo(selectedItem.id, {
-      id: ytId,
-      titulo: newVideoTitle.trim() || `Vídeo de apoio — ${selectedItem.categoria}`,
-      canal: 'Link adicionado pelo docente',
-      url: buildYouTubeWatchUrl(ytId),
-      dicaAplicacao:
-        'Vídeo complementar vinculado localmente para apoiar a demonstração em sala.',
-      isCustom: true,
-    });
-    setNewVideoUrl('');
-    setNewVideoTitle('');
-    onNotify('Vídeo do YouTube vinculado à atividade!');
+    setSubmittingVideo(true);
+    try {
+      const ok = await onAddCustomVideo(selectedItem.id, {
+        id: ytId,
+        titulo: newVideoTitle.trim() || `Vídeo de apoio — ${selectedItem.categoria}`,
+        canal: 'Link adicionado pelo docente',
+        url: buildYouTubeWatchUrl(ytId),
+        dicaAplicacao:
+          'Vídeo complementar vinculado localmente para apoiar a demonstração em sala.',
+        isCustom: true,
+      });
+      if (ok !== false) {
+        setNewVideoUrl('');
+        setNewVideoTitle('');
+        onNotify('Vídeo do YouTube vinculado à atividade!');
+      }
+    } finally {
+      setSubmittingVideo(false);
+    }
   };
 
   return (
@@ -266,7 +290,9 @@ export function BibliotecaView({
 
                   <div className="rounded-lg border border-[var(--es-border)] bg-[var(--es-green-soft)] p-3 text-xs leading-relaxed text-[var(--es-text)]">
                     <strong className="text-[var(--es-green)]">Gramática da Libras:</strong>{' '}
-                    {item.gramaticaLibras.slice(0, 125)}...
+                    {item.gramaticaLibras.length > 125
+                      ? `${item.gramaticaLibras.slice(0, 125)}...`
+                      : item.gramaticaLibras}
                   </div>
 
                   {primaryVideo && (
@@ -406,9 +432,11 @@ export function BibliotecaView({
                       defaultExpanded={idx === 0}
                       onRemove={
                         video.isCustom
-                          ? () => {
-                              onRemoveCustomVideo(selectedItem.id, video.id);
-                              onNotify('Vídeo complementar removido.');
+                          ? async () => {
+                              const ok = await onRemoveCustomVideo(selectedItem.id, video.id);
+                              if (ok !== false) {
+                                onNotify('Vídeo complementar removido.');
+                              }
                             }
                           : undefined
                       }
@@ -447,10 +475,11 @@ export function BibliotecaView({
                   )}
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer"
+                    disabled={submittingVideo}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] disabled:opacity-60 transition-colors cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Vincular vídeo a esta atividade</span>
+                    <span>{submittingVideo ? 'Vinculando...' : 'Vincular vídeo a esta atividade'}</span>
                   </button>
                 </form>
               </div>

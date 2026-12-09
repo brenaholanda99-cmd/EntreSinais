@@ -40,6 +40,11 @@ function clip(value: string, maxLen: number, fallback = ''): string {
   return trimmed.slice(0, maxLen);
 }
 
+function makeUniqueId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 7);
+  return `${prefix}-${Date.now().toString(36)}-${rand}`;
+}
+
 function sanitizeStage(etapa: string | undefined): SchoolStage {
   if (etapa === 'Fundamental I' || etapa === 'Fundamental II' || etapa === 'Ensino Médio') {
     return etapa;
@@ -344,7 +349,7 @@ export async function createRoleAssignment(
   },
   gestorUid: string
 ): Promise<RoleAssignment> {
-  const id = `assign-${Date.now()}`;
+  const id = makeUniqueId('assign');
   const path = `roleAssignments/${id}`;
   const normalizedEmail = clip(input.email.toLowerCase(), 150);
   const nome = clip(input.nome, 120, 'Integrante Escolar');
@@ -443,7 +448,7 @@ export async function saveLessonPlanToFirestore(
   ownerUid: string,
   isEdit: boolean
 ): Promise<LessonPlan> {
-  const safeId = clip(plan.id.replace(/[^a-zA-Z0-9_-]/g, ''), 128, `plano-${Date.now()}`);
+  const safeId = clip(plan.id.replace(/[^a-zA-Z0-9_-]/g, ''), 128, makeUniqueId('plano'));
   const path = `lessonPlans/${safeId}`;
 
   const payloadBase = {
@@ -604,7 +609,7 @@ export async function addSchoolClassToFirestore(
   turma: SchoolClass,
   gestorUid: string
 ): Promise<void> {
-  const safeId = clip(turma.id.replace(/[^a-zA-Z0-9_-]/g, ''), 128, `t-${Date.now()}`);
+  const safeId = clip(turma.id.replace(/[^a-zA-Z0-9_-]/g, ''), 128, makeUniqueId('t'));
   const path = `schoolClasses/${safeId}`;
   try {
     await setDoc(doc(db, 'schoolClasses', safeId), {
@@ -661,7 +666,7 @@ export async function addCustomVideoToFirestore(
   video: YouTubeVideoRef,
   ownerUid: string
 ): Promise<YouTubeVideoRef> {
-  const docId = `vid-${Date.now()}`;
+  const docId = makeUniqueId('vid');
   const path = `customVideos/${docId}`;
   try {
     await setDoc(doc(db, 'customVideos', docId), {

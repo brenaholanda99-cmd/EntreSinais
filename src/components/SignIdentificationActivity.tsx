@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import {
   BookOpen,
   Box,
@@ -11,8 +11,21 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { ProjectionPayload, SignPracticeItem } from '../types/entresinais';
-import { SignMotionPlayer } from './SignMotionPlayer';
 import { YouTubeVideoCard } from './YouTubeVideoCard';
+
+const SignMotionPlayer = lazy(() =>
+  import('./SignMotionPlayer').then((m) => ({ default: m.SignMotionPlayer }))
+);
+
+function SignPlayerFallback() {
+  return (
+    <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] overflow-hidden">
+      <div className="aspect-[4/3] w-full bg-[#122740] flex items-center justify-center p-4 text-xs font-semibold text-white/80">
+        Carregando intérprete 3D / 2D...
+      </div>
+    </div>
+  );
+}
 
 interface SignIdentificationActivityProps {
   items: SignPracticeItem[];
@@ -35,14 +48,18 @@ export function SignIdentificationActivity({
   // Mantém no máximo 1 contexto WebGL 3D ativo no Guia Ilustrado; demais cards exibem YouTube/parâmetros
   const [activeGuide3dId, setActiveGuide3dId] = useState<string>(() => items[0]?.id || 'sign-bom-dia');
 
-  const currentItem = items[currentIdx] || items[0];
+  const safeIdx = items.length > 0 ? currentIdx % items.length : 0;
+  const currentItem = items[safeIdx] || items[0];
+  const resolvedGuide3dId = items.some((it) => it.id === activeGuide3dId)
+    ? activeGuide3dId
+    : items[0]?.id || '';
 
   const shuffledOptions = useMemo(() => {
     if (!currentItem) return [];
     const raw = [currentItem.sinalNome, ...currentItem.distratores];
-    const shift = (currentIdx * 3 + 1) % raw.length;
+    const shift = (safeIdx * 3 + 1) % raw.length;
     return [...raw.slice(shift), ...raw.slice(0, shift)];
-  }, [currentItem, currentIdx]);
+  }, [currentItem, safeIdx]);
 
   if (!currentItem) return null;
 
@@ -174,7 +191,7 @@ export function SignIdentificationActivity({
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[var(--es-muted)] tabular-nums">
               <span>
-                Sinal {currentIdx + 1} de {items.length} · {currentItem.categoria}
+                Sinal {safeIdx + 1} de {items.length} · {currentItem.categoria}
                 {currentItem.isSinalComposto ? ' · Sequência em 2 etapas' : ''}
               </span>
               <span className="text-[var(--es-green)]">
@@ -182,7 +199,9 @@ export function SignIdentificationActivity({
               </span>
             </div>
 
-            <SignMotionPlayer item={currentItem} hideLabelSpoiler={!isAnswered} />
+            <Suspense fallback={<SignPlayerFallback />}>
+              <SignMotionPlayer item={currentItem} hideLabelSpoiler={!isAnswered} />
+            </Suspense>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
@@ -326,7 +345,7 @@ export function SignIdentificationActivity({
                       setShowVideo(false);
                     }}
                     className={`h-2.5 w-6 rounded-sm transition-colors cursor-pointer ${
-                      idx === currentIdx
+                      idx === safeIdx
                         ? 'bg-[var(--es-btn-blue)]'
                         : answeredResults[it.id] === true
                         ? 'bg-[var(--es-btn-green)]'
@@ -353,7 +372,7 @@ export function SignIdentificationActivity({
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {items.map((item) => {
             const isExpanded = selectedGuideId === item.id;
-            const is3dActive = activeGuide3dId === item.id;
+            const is3dActive = resolvedGuide3dId === item.id;
 
             return (
               <article
@@ -402,7 +421,9 @@ export function SignIdentificationActivity({
                   </div>
 
                   {is3dActive ? (
-                    <SignMotionPlayer item={item} />
+                    <Suspense fallback={<SignPlayerFallback />}>
+                      <SignMotionPlayer item={item} />
+                    </Suspense>
                   ) : item.videoApoio ? (
                     <YouTubeVideoCard video={item.videoApoio} compact />
                   ) : null}

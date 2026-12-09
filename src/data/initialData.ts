@@ -647,10 +647,10 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
     isSinalComposto: false,
     etapasMovimento: [
       {
-        labelSemSpoiler: 'Etapa 1 de 2 · Mão esquerda no peito e direita na testa',
-        labelCompleta: 'Etapa 1: Apoio no peito e contato na testa',
+        labelSemSpoiler: 'Etapa 1 de 2 · Mão esquerda no peito e direita subindo à testa',
+        labelCompleta: 'Etapa 1: Apoio no peito e toque na lateral da testa',
         descricao:
-          'A mão esquerda aberta repousa horizontalmente sobre o centro do peito enquanto as pontas dos dedos da mão direita aberta (palma para si) tocam a testa.',
+          'A mão esquerda aberta apoia-se diante do centro do peito (polegar para cima) enquanto a mão direita aberta sobe até tocar a lateral da testa com a palma voltada para o rosto.',
       },
       {
         labelSemSpoiler: 'Etapa 2 de 2 · Mão direita avança da testa mantendo apoio no peito',
@@ -767,26 +767,26 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
     isSinalComposto: true,
     etapasMovimento: [
       {
-        labelSemSpoiler: 'Etapa 1 de 2 · Mão direita aberta vertical apoiada pela esquerda',
-        labelCompleta: 'Etapa 1: Posição de apoio na base',
+        labelSemSpoiler: 'Etapa 1 de 2 · Mão inferior mostra um dedo e a superior apoia-se nele',
+        labelCompleta: 'Etapa 1: Apoio no dedo indicador inferior',
         descricao:
-          'A mão direita aberta posiciona-se verticalmente à frente do peito com a palma para frente enquanto a mão esquerda envolve e sustenta a base do punho.',
+          'A mão esquerda fecha os demais dedos deixando apenas o indicador estendido horizontalmente, e a mão direita plana erguida apoia a base sobre esse dedo.',
       },
       {
         labelSemSpoiler: 'Etapa 2 de 2 · Deslocamento direcional no espaço',
         labelCompleta: 'Etapa 2: Direção do verbo (Eu → Você)',
         descricao:
-          'O conjunto das duas mãos avança unido à frente ("eu ajudo você") mantendo o apoio firme na base.',
+          'O conjunto das duas mãos avança unido à frente ("eu ajudo você") mantendo a mão direita apoiada sobre o indicador esquerdo.',
       },
     ],
     imagemUrl: '/src/assets/images/sinal_ajuda_1796723574940.jpg',
     imagemAlt:
-      'Demonstração mostrando a mão direita aberta erguida apoiada na base pela mão esquerda avançando para frente.',
+      'Demonstração mostrando a mão direita aberta erguida apoiada sobre o dedo indicador estendido da mão esquerda avançando para frente.',
     configuracaoMao:
-      'Mão direita plana vertical com palma para frente apoiada na base pela mão esquerda.',
+      'Mão direita plana vertical (palma para frente) apoiada sobre o indicador estendido da mão esquerda (demais dedos fechados).',
     pontoArticulacao: 'Espaço neutro à frente do peito.',
     movimento:
-      'Movimento direcional conjunto em duas fases: apoio inicial seguido de avanço suave para frente.',
+      'Movimento direcional conjunto em duas fases: apoio sobre o dedo indicador seguido de avanço suave para frente.',
     expressaoNaoManual:
       'Olhar colaborativo; sobrancelhas arqueadas quando usado como pedido ("Pode me ajudar?").',
     contextoUso:
@@ -798,7 +798,7 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
       canal: 'Incluir Tecnologia',
       url: 'https://www.youtube.com/watch?v=nbWILiYKk5I',
       dicaAplicacao:
-        'Observe a mão direita aberta erguida com palma para frente apoiada na base pela mão esquerda.',
+        'Observe a mão esquerda com apenas o dedo indicador estendido embaixo sustentando a mão direita plana em cima.',
     },
   },
 ];
