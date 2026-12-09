@@ -8,6 +8,7 @@ import {
   Eye,
   Gauge,
   Hand,
+  Layers,
   Pause,
   Play,
   RotateCcw,
@@ -15,7 +16,9 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import type { SignPracticeItem } from '../types/entresinais';
-import { createInterpreterRig } from '../lib/libras3d/interpreterRig';
+import { createHandPhysicsState, resetHandPhysics, stepHandPhysics } from '../lib/libras3d/handPhysics';
+import { createInterpreterRig, type InterpreterRig } from '../lib/libras3d/interpreterRig';
+import { renderSign2D, type ViewAngle2D } from '../lib/libras3d/renderSign2D';
 import { sampleSignPose } from '../lib/libras3d/signPoses';
 
 interface SignMotionPlayerProps {
@@ -23,7 +26,8 @@ interface SignMotionPlayerProps {
   hideLabelSpoiler?: boolean;
 }
 
-type CameraPresetId = 'geral' | 'foco' | 'lateral';
+type CameraPresetId = ViewAngle2D;
+type ViewMode = '3d' | '2d';
 
 const CAMERA_PRESETS: Record<
   CameraPresetId,
@@ -46,10 +50,23 @@ const CAMERA_PRESETS: Record<
   },
 };
 
+interface WebGLStageBundle {
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  controls: OrbitControls;
+  rig: InterpreterRig;
+  gl2: WebGL2RenderingContext;
+  hasFence: boolean;
+}
+
 export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionPlayerProps) {
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
 
+  const [viewMode, setViewMode] = useState<ViewMode>('3d');
   const [isPlaying, setIsPlaying] = useState(
     () => !document.body.classList.contains('reduce-motion')
   );
@@ -63,7 +80,9 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
     () => sampleSignPose(item.id, 0.12).fingerLegend
   );
 
-  // Refs sincronizados para o loop WebGL rodar sem recriar cena ao trocar sinal ou estado de UI
+  // Refs sincronizados para o loop único (3D + 2D + física) rodar sem recriar contexto
+  const viewModeRef = useRef<ViewMode>(viewMode);
+  const cameraPresetRef = useRef<CameraPresetId>(cameraPreset);
   const itemIdRef = useRef(item.id);
   const isPlayingRef = useRef(isPlaying);
   const slowModeRef = useRef(slowMode);
@@ -71,6 +90,9 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
   const progressRef = useRef(0);
   const stepIdxRef = useRef<0 | 1>(0);
   const legendRef = useRef(fingerLegend);
+  const physicsRef = useRef(createHandPhysicsState());
+  const webglBundleRef = useRef<WebGLStageBundle | null>(null);
+  const stageSizeRef = useRef<{ w: number; h: number }>({ w: 480, h: 360 });
   const desiredCameraRef = useRef<{
     active: boolean;
     pos: THREE.Vector3;
@@ -81,16 +103,19 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
     target: new THREE.Vector3(...CAMERA_PRESETS.geral.target),
   });
 
+  viewModeRef.current = viewMode;
+  cameraPresetRef.current = cameraPreset;
   itemIdRef.current = item.id;
   isPlayingRef.current = isPlaying;
   slowModeRef.current = slowMode;
   showTrajectoryRef.current = showTrajectory;
 
-  // Ao trocar de sinal, reinicia progresso de reprodução suavemente
+  // Ao trocar de sinal, reinicia progresso e estado físico para evitar salto entre sinais
   useEffect(() => {
     progressRef.current = 0;
     stepIdxRef.current = 0;
     const initial = sampleSignPose(item.id, 0);
+    resetHandPhysics(physicsRef.current, initial, item.id);
     setActiveStepIdx(0);
     setFingerLegend(initial.fingerLegend);
     legendRef.current = initial.fingerLegend;
@@ -100,7 +125,7 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
     setIsPlaying(!document.body.classList.contains('reduce-motion'));
   }, [item.id]);
 
-  // Atualiza alvo suave de câmera ao escolher preset
+  // Atualiza alvo suave de câmera (funciona em 3D e 2D simultaneamente)
   const applyPreset = (preset: CameraPresetId) => {
     setCameraPreset(preset);
     const cfg = CAMERA_PRESETS[preset];
@@ -109,143 +134,207 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
     desiredCameraRef.current.active = true;
   };
 
+  // Inicializa palco WebGL 3D (uma única vez) + ResizeObserver para palco 3D e canvas 2D
   useEffect(() => {
+    const stageEl = stageRef.current;
     const container = mountRef.current;
-    if (!container) return;
+    if (!stageEl || !container) return;
 
-    let renderer: THREE.WebGLRenderer;
+    let disposed = false;
+    let resizeRafId = 0;
+    const initW = Math.max(stageEl.clientWidth, 320);
+    const initH = Math.max(stageEl.clientHeight, 240);
+    stageSizeRef.current = { w: initW, h: initH };
+
+    // Ajusta resolução inicial do canvas 2D em High-DPI
+    const syncCanvas2dSize = (w: number, h: number) => {
+      const c2d = canvas2dRef.current;
+      if (!c2d) return;
+      const dpr2d = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.round(w * dpr2d);
+      const targetH = Math.round(h * dpr2d);
+      if (c2d.width !== targetW || c2d.height !== targetH) {
+        c2d.width = targetW;
+        c2d.height = targetH;
+      }
+    };
+    syncCanvas2dSize(initW, initH);
+
+    let bundle: WebGLStageBundle | null = null;
+    let envRT: THREE.WebGLRenderTarget | null = null;
+    let floorGeo: THREE.BufferGeometry | null = null;
+    let floorMat: THREE.Material | null = null;
+    let handleControlStart: (() => void) | null = null;
+    let handleContextLost: ((e: Event) => void) | null = null;
+    let handleContextRestored: (() => void) | null = null;
+
     try {
-      renderer = new THREE.WebGLRenderer({
+      const renderer = new THREE.WebGLRenderer({
         antialias: true,
         powerPreference: 'high-performance',
         alpha: false,
       });
+
+      const gl = renderer.getContext();
+      const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
+      const rendererString = debugExt
+        ? String(gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL) || '')
+        : '';
+      const isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(
+        rendererString
+      );
+
+      const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(initW, initH);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.04;
+      renderer.shadowMap.enabled = !isSoftwareGl;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      renderer.domElement.style.display = 'block';
+      renderer.domElement.style.width = '100%';
+      renderer.domElement.style.height = '100%';
+      renderer.domElement.style.touchAction = 'none';
+      container.replaceChildren(renderer.domElement);
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x122740);
+      scene.fog = new THREE.Fog(0x122740, 3.2, 6.2);
+
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+      scene.environment = envRT.texture;
+      scene.environmentIntensity = 0.65;
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+
+      const camera = new THREE.PerspectiveCamera(34, initW / initH, 0.1, 20);
+      camera.position.set(...CAMERA_PRESETS.geral.pos);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.target.set(...CAMERA_PRESETS.geral.target);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.enablePan = false;
+      controls.minDistance = 0.58;
+      controls.maxDistance = 1.95;
+      controls.minPolarAngle = Math.PI * 0.22;
+      controls.maxPolarAngle = Math.PI * 0.64;
+      controls.minAzimuthAngle = -Math.PI * 0.48;
+      controls.maxAzimuthAngle = Math.PI * 0.48;
+      controls.update();
+
+      handleControlStart = () => {
+        desiredCameraRef.current.active = false;
+      };
+      controls.addEventListener('start', handleControlStart);
+
+      const hemiLight = new THREE.HemisphereLight(0xd4e8ff, 0x102238, 0.72);
+      scene.add(hemiLight);
+
+      const keyLight = new THREE.DirectionalLight(0xfff4e6, 1.85);
+      keyLight.position.set(1.3, 2.4, 2.2);
+      if (!isSoftwareGl) {
+        keyLight.castShadow = true;
+        keyLight.shadow.mapSize.set(1024, 1024);
+        keyLight.shadow.camera.near = 0.5;
+        keyLight.shadow.camera.far = 6;
+        keyLight.shadow.camera.left = -1.1;
+        keyLight.shadow.camera.right = 1.1;
+        keyLight.shadow.camera.top = 1.2;
+        keyLight.shadow.camera.bottom = -0.8;
+        keyLight.shadow.bias = -0.0004;
+        keyLight.shadow.normalBias = 0.02;
+      }
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0x7cc4ff, 0.9);
+      rimLight.position.set(-1.4, 1.9, -1.5);
+      scene.add(rimLight);
+
+      floorGeo = new THREE.CircleGeometry(2.2, 48);
+      floorMat = new THREE.MeshStandardMaterial({
+        color: 0x0f2136,
+        roughness: 0.92,
+        metalness: 0.04,
+      });
+      const floor = new THREE.Mesh(floorGeo, floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = 0.72;
+      floor.receiveShadow = !isSoftwareGl;
+      scene.add(floor);
+
+      const rig = createInterpreterRig();
+      scene.add(rig.root);
+
+      handleContextLost = (e: Event) => {
+        e.preventDefault();
+        setWebglError('Contexto gráfico 3D pausado pelo navegador. Use o modo 2D ou recarregue.');
+      };
+      handleContextRestored = () => {
+        setWebglError(null);
+      };
+      renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
+
+      const gl2 = gl as WebGL2RenderingContext;
+      const hasFence = isSoftwareGl && typeof gl2.fenceSync === 'function';
+
+      bundle = {
+        renderer,
+        scene,
+        camera,
+        controls,
+        rig,
+        gl2,
+        hasFence,
+      };
+      webglBundleRef.current = bundle;
     } catch {
-      setWebglError('Seu navegador não disponibilizou contexto WebGL 3D neste momento.');
-      return;
+      setWebglError('Seu navegador não disponibilizou WebGL 3D. Use o modo de visualização 2D.');
     }
 
-    const gl = renderer.getContext();
-    const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
-    const rendererString = debugExt
-      ? String(gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL) || '')
-      : '';
-    const isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(
-      rendererString
-    );
-
-    const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
-    const initW = Math.max(container.clientWidth, 320);
-    const initH = Math.max(container.clientHeight, 240);
-
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(initW, initH);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.04;
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
-    renderer.domElement.style.display = 'block';
-    renderer.domElement.style.width = '100%';
-    renderer.domElement.style.height = '100%';
-    renderer.domElement.style.touchAction = 'none';
-    container.replaceChildren(renderer.domElement);
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x122740);
-    scene.fog = new THREE.Fog(0x122740, 3.2, 6.2);
-
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.65;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
-
-    const camera = new THREE.PerspectiveCamera(34, initW / initH, 0.1, 20);
-    camera.position.set(...CAMERA_PRESETS.geral.pos);
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(...CAMERA_PRESETS.geral.target);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.enablePan = false;
-    controls.minDistance = 0.58;
-    controls.maxDistance = 1.95;
-    controls.minPolarAngle = Math.PI * 0.22;
-    controls.maxPolarAngle = Math.PI * 0.64;
-    controls.minAzimuthAngle = -Math.PI * 0.48;
-    controls.maxAzimuthAngle = Math.PI * 0.48;
-    controls.update();
-
-    const handleControlStart = () => {
-      desiredCameraRef.current.active = false;
-    };
-    controls.addEventListener('start', handleControlStart);
-
-    // Iluminação de estúdio em 3 pontos para destacar relevo dos dedos e rosto
-    const hemiLight = new THREE.HemisphereLight(0xd4e8ff, 0x102238, 0.72);
-    scene.add(hemiLight);
-
-    const keyLight = new THREE.DirectionalLight(0xfff4e6, 1.85);
-    keyLight.position.set(1.3, 2.4, 2.2);
-    if (!isSoftwareGl) {
-      keyLight.castShadow = true;
-      keyLight.shadow.mapSize.set(1024, 1024);
-      keyLight.shadow.camera.near = 0.5;
-      keyLight.shadow.camera.far = 6;
-      keyLight.shadow.camera.left = -1.1;
-      keyLight.shadow.camera.right = 1.1;
-      keyLight.shadow.camera.top = 1.2;
-      keyLight.shadow.camera.bottom = -0.8;
-      keyLight.shadow.bias = -0.0004;
-      keyLight.shadow.normalBias = 0.02;
-    }
-    scene.add(keyLight);
-
-    const rimLight = new THREE.DirectionalLight(0x7cc4ff, 0.9);
-    rimLight.position.set(-1.4, 1.9, -1.5);
-    scene.add(rimLight);
-
-    // Chão de estúdio discreto
-    const floorGeo = new THREE.CircleGeometry(2.2, 48);
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x0f2136,
-      roughness: 0.92,
-      metalness: 0.04,
-    });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = 0.72;
-    floor.receiveShadow = !isSoftwareGl;
-    scene.add(floor);
-
-    const rig = createInterpreterRig();
-    scene.add(rig.root);
-
-    // ResizeObserver mantém aspect ratio perfeito em desktop, mobile e split views
+    // ResizeObserver único no palco principal com debounce via rAF (evita loop síncrono)
+    let lastObsW = initW;
+    let lastObsH = initH;
     const resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
       const w = Math.max(Math.round(entry.contentRect.width), 240);
       const h = Math.max(Math.round(entry.contentRect.height), 180);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      if (w === lastObsW && h === lastObsH) return;
+      lastObsW = w;
+      lastObsH = h;
+      if (resizeRafId) cancelAnimationFrame(resizeRafId);
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = 0;
+        if (disposed) return;
+        stageSizeRef.current = { w, h };
+        syncCanvas2dSize(w, h);
+        if (bundle) {
+          bundle.camera.aspect = w / h;
+          bundle.camera.updateProjectionMatrix();
+          bundle.renderer.setSize(w, h, false);
+        }
+      });
     });
-    resizeObserver.observe(container);
+    resizeObserver.observe(stageEl);
 
-    // Sincronização compatível com Software GL / SwiftShader (evita acúmulo de frames)
-    const gl2 = gl as WebGL2RenderingContext;
-    const hasFence = isSoftwareGl && typeof gl2.fenceSync === 'function';
+    // Loop unificado (avança tempo + física das mãos + renderiza 3D ou 2D em total sincronia)
+    let rafId = 0;
     let pendingTimeoutId: ReturnType<typeof setTimeout> | null = null;
+    let lastTime = performance.now();
+    let lastUiSync = 0;
+
     const afterDraw = (cb: FrameRequestCallback) => {
-      if (!hasFence) {
+      if (viewModeRef.current !== '3d' || !bundle || !bundle.hasFence) {
         rafId = requestAnimationFrame(cb);
         return;
       }
+      const { gl2 } = bundle;
       const sync = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl2.flush();
       const poll = () => {
@@ -263,21 +352,6 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
       pendingTimeoutId = setTimeout(poll, 0);
     };
 
-    const handleContextLost = (e: Event) => {
-      e.preventDefault();
-      setWebglError('Contexto gráfico 3D pausado pelo navegador. Recarregue ou reabra o painel.');
-    };
-    const handleContextRestored = () => {
-      setWebglError(null);
-    };
-    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
-    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
-
-    let rafId = 0;
-    let disposed = false;
-    let lastTime = performance.now();
-    let lastUiSync = 0;
-
     const animate = (now: number) => {
       if (disposed) return;
 
@@ -291,38 +365,64 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
 
       const p = progressRef.current;
       const isBlinking = p > 0.44 && p < 0.47;
-      const pose = sampleSignPose(itemIdRef.current, p);
-      rig.applyPose(pose, isBlinking, showTrajectoryRef.current);
+      const rawPose = sampleSignPose(itemIdRef.current, p);
+      const solvedPose = stepHandPhysics(
+        physicsRef.current,
+        rawPose,
+        dtMs / 1000,
+        itemIdRef.current
+      );
 
-      // Transição suave de câmera quando o usuário clica num preset
-      if (desiredCameraRef.current.active) {
-        const alpha = Math.min(1, dtMs * 0.0085);
-        camera.position.lerp(desiredCameraRef.current.pos, alpha);
-        controls.target.lerp(desiredCameraRef.current.target, alpha);
-        if (
-          camera.position.distanceTo(desiredCameraRef.current.pos) < 0.004 &&
-          controls.target.distanceTo(desiredCameraRef.current.target) < 0.004
-        ) {
-          desiredCameraRef.current.active = false;
+      if (viewModeRef.current === '3d' && bundle) {
+        bundle.rig.applyPose(solvedPose, isBlinking, showTrajectoryRef.current, {
+          physicsSolved: true,
+        });
+
+        if (desiredCameraRef.current.active) {
+          const alpha = Math.min(1, dtMs * 0.0085);
+          bundle.camera.position.lerp(desiredCameraRef.current.pos, alpha);
+          bundle.controls.target.lerp(desiredCameraRef.current.target, alpha);
+          if (
+            bundle.camera.position.distanceTo(desiredCameraRef.current.pos) < 0.004 &&
+            bundle.controls.target.distanceTo(desiredCameraRef.current.target) < 0.004
+          ) {
+            desiredCameraRef.current.active = false;
+          }
+        }
+
+        bundle.controls.update();
+        bundle.renderer.render(bundle.scene, bundle.camera);
+      } else if (viewModeRef.current === '2d' && canvas2dRef.current) {
+        const c2d = canvas2dRef.current;
+        const ctx = c2d.getContext('2d');
+        if (ctx) {
+          const { w, h } = stageSizeRef.current;
+          const dpr2d = c2d.width / Math.max(1, w);
+          ctx.setTransform(dpr2d, 0, 0, dpr2d, 0, 0);
+          renderSign2D(
+            ctx,
+            w,
+            h,
+            solvedPose,
+            isBlinking,
+            showTrajectoryRef.current,
+            cameraPresetRef.current
+          );
         }
       }
 
-      controls.update();
-      renderer.render(scene, camera);
-
-      // Atualiza barra DOM diretamente e sincroniza texto React somente quando muda ou a ~12fps
       if (progressBarRef.current) {
         progressBarRef.current.style.width = `${Math.round(p * 100)}%`;
       }
       if (now - lastUiSync > 80) {
         lastUiSync = now;
-        if (stepIdxRef.current !== pose.stepIdx) {
-          stepIdxRef.current = pose.stepIdx;
-          setActiveStepIdx(pose.stepIdx);
+        if (stepIdxRef.current !== solvedPose.stepIdx) {
+          stepIdxRef.current = solvedPose.stepIdx;
+          setActiveStepIdx(solvedPose.stepIdx);
         }
-        if (legendRef.current !== pose.fingerLegend) {
-          legendRef.current = pose.fingerLegend;
-          setFingerLegend(pose.fingerLegend);
+        if (legendRef.current !== solvedPose.fingerLegend) {
+          legendRef.current = solvedPose.fingerLegend;
+          setFingerLegend(solvedPose.fingerLegend);
         }
       }
 
@@ -333,18 +433,29 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
 
     return () => {
       disposed = true;
+      webglBundleRef.current = null;
       cancelAnimationFrame(rafId);
+      if (resizeRafId) cancelAnimationFrame(resizeRafId);
       if (pendingTimeoutId !== null) clearTimeout(pendingTimeoutId);
       resizeObserver.disconnect();
-      controls.removeEventListener('start', handleControlStart);
-      controls.dispose();
-      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
-      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
-      rig.dispose();
-      floorGeo.dispose();
-      floorMat.dispose();
-      envRT.dispose();
-      renderer.dispose();
+      if (bundle) {
+        if (handleControlStart) bundle.controls.removeEventListener('start', handleControlStart);
+        bundle.controls.dispose();
+        if (handleContextLost) {
+          bundle.renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+        }
+        if (handleContextRestored) {
+          bundle.renderer.domElement.removeEventListener(
+            'webglcontextrestored',
+            handleContextRestored
+          );
+        }
+        bundle.rig.dispose();
+        floorGeo?.dispose();
+        floorMat?.dispose();
+        envRT?.dispose();
+        bundle.renderer.dispose();
+      }
       container.replaceChildren();
     };
   }, []);
@@ -358,6 +469,7 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
     stepIdxRef.current = idx;
     setActiveStepIdx(idx);
     const pose = sampleSignPose(item.id, targetProgress);
+    resetHandPhysics(physicsRef.current, pose, item.id);
     setFingerLegend(pose.fingerLegend);
     legendRef.current = pose.fingerLegend;
     if (progressBarRef.current) {
@@ -367,38 +479,70 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
 
   return (
     <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] overflow-hidden">
-      {/* Palco WebGL 3D sem backdrop-blur sobre o canvas */}
-      <div className="relative aspect-[4/3] w-full bg-[#122740]">
-        {!webglError ? (
-          <div
-            ref={mountRef}
-            className="h-full w-full cursor-grab active:cursor-grabbing"
-            aria-label={`Modelo 3D interativo da intérprete de Libras demonstrando o sinal: ${activeStep.descricao}`}
-          />
-        ) : (
+      {/* Palco 3D WebGL ou 2D Vetorial sincronizado */}
+      <div ref={stageRef} className="relative aspect-[4/3] w-full bg-[#122740]">
+        {/* Camada WebGL 3D */}
+        <div
+          ref={mountRef}
+          className={`h-full w-full cursor-grab active:cursor-grabbing ${
+            viewMode === '3d' && !webglError ? 'block' : 'hidden'
+          }`}
+          aria-label={`Modelo 3D interativo da intérprete de Libras demonstrando o sinal: ${activeStep.descricao}`}
+        />
+
+        {/* Camada 2D Vetorial Sincronizada */}
+        <canvas
+          ref={canvas2dRef}
+          className={`h-full w-full ${viewMode === '2d' ? 'block' : 'hidden'}`}
+          aria-label={`Visualização 2D ilustrada da intérprete de Libras demonstrando o sinal: ${activeStep.descricao}`}
+        />
+
+        {/* Fallback caso WebGL falhe enquanto usuário está no modo 3D */}
+        {viewMode === '3d' && webglError && (
           <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-center text-white">
             <Hand className="h-9 w-9 text-[#F0B85C]" aria-hidden="true" />
             <p className="text-sm font-bold">{webglError}</p>
             <p className="text-xs text-white/80 max-w-md">{item.configuracaoMao}</p>
+            <button
+              type="button"
+              onClick={() => setViewMode('2d')}
+              className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-[#F0B85C] px-3 py-1.5 text-xs font-bold text-[#0D2136] hover:brightness-105 cursor-pointer"
+            >
+              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Abrir visualização 2D</span>
+            </button>
           </div>
         )}
 
-        {/* Barra superior de etapa e velocidade (sem backdrop-blur) */}
+        {/* Barra superior de etapa e modo ativo (3D / 2D) */}
         <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 text-[11px] font-bold">
-          <span className="rounded-md bg-[#0D2136]/92 border border-white/20 px-2.5 py-1 text-white truncate max-w-[72%]">
+          <span className="rounded-md bg-[#0D2136]/92 border border-white/20 px-2.5 py-1 text-white truncate max-w-[70%]">
             {hideLabelSpoiler ? activeStep.labelSemSpoiler : activeStep.labelCompleta}
           </span>
           <span className="inline-flex items-center gap-1 rounded-md bg-[#0D2136]/92 border border-white/20 px-2 py-1 text-[#F0B85C] font-mono tabular-nums shrink-0">
-            <Box className="h-3 w-3" aria-hidden="true" />
-            <span>3D · {slowMode ? '0.5x' : '1x'}</span>
+            {viewMode === '3d' ? (
+              <Box className="h-3 w-3" aria-hidden="true" />
+            ) : (
+              <Layers className="h-3 w-3" aria-hidden="true" />
+            )}
+            <span>
+              {viewMode.toUpperCase()} · {slowMode ? '0.5x' : '1x'}
+            </span>
           </span>
         </div>
 
-        {/* Dica de interação orbital discreta no canto inferior */}
-        {!webglError && (
+        {/* Dica discreta no canto inferior */}
+        {viewMode === '3d' && !webglError && (
           <div className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-1.5 rounded-md bg-[#0D2136]/90 border border-white/15 px-2.5 py-1 text-[10px] font-semibold text-white/85">
             <Compass className="h-3 w-3 text-[#5EEAD4]" aria-hidden="true" />
             <span>Arraste para girar · Roda do mouse para zoom</span>
+          </div>
+        )}
+
+        {viewMode === '2d' && (
+          <div className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-1.5 rounded-md bg-[#0D2136]/90 border border-white/15 px-2.5 py-1 text-[10px] font-semibold text-white/85">
+            <Layers className="h-3 w-3 text-[#5EEAD4]" aria-hidden="true" />
+            <span>Modo 2D ilustrado · Palma clara / Dorso escuro</span>
           </div>
         )}
 
@@ -408,7 +552,7 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
         </div>
       </div>
 
-      {/* Controles pedagógicos e presets de câmera 3D */}
+      {/* Controles pedagógicos, seletor 3D/2D e presets de ângulo */}
       <div className="p-3.5 space-y-2.5">
         <p className="text-xs font-bold text-[var(--es-blue-dark)]">
           Dedos nesta etapa:{' '}
@@ -416,7 +560,7 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
         </p>
         <p className="text-xs text-[var(--es-text)] leading-relaxed">{activeStep.descricao}</p>
 
-        {/* Controles de reprodução + câmera */}
+        {/* Controles de reprodução + passos */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
@@ -487,33 +631,71 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
           </div>
         </div>
 
-        {/* Presets de Ângulo 3D */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[var(--es-border)]">
-          <span className="text-[11px] font-bold text-[var(--es-muted)] mr-1">Câmera 3D:</span>
-          {(['geral', 'foco', 'lateral'] as CameraPresetId[]).map((presetId) => {
-            const isActive = cameraPreset === presetId;
-            return (
-              <button
-                key={presetId}
-                type="button"
-                onClick={() => applyPreset(presetId)}
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-bold cursor-pointer whitespace-nowrap ${
-                  isActive
-                    ? 'border-[var(--es-blue)] bg-[var(--es-blue-soft)] text-[var(--es-blue-dark)]'
-                    : 'border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
-                }`}
-              >
-                {presetId === 'foco' ? (
-                  <ZoomIn className="h-3 w-3" aria-hidden="true" />
-                ) : presetId === 'lateral' ? (
-                  <Eye className="h-3 w-3" aria-hidden="true" />
-                ) : (
-                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                )}
-                <span>{CAMERA_PRESETS[presetId].label}</span>
-              </button>
-            );
-          })}
+        {/* Alternador de modo (3D / 2D) + Presets de Ângulo */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--es-border)]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-[var(--es-muted)] mr-0.5">
+              {viewMode === '3d' ? 'Câmera 3D:' : 'Ângulo 2D:'}
+            </span>
+            {(['geral', 'foco', 'lateral'] as CameraPresetId[]).map((presetId) => {
+              const isActive = cameraPreset === presetId;
+              return (
+                <button
+                  key={presetId}
+                  type="button"
+                  onClick={() => applyPreset(presetId)}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                    isActive
+                      ? 'border-[var(--es-blue)] bg-[var(--es-blue-soft)] text-[var(--es-blue-dark)]'
+                      : 'border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+                  }`}
+                >
+                  {presetId === 'foco' ? (
+                    <ZoomIn className="h-3 w-3" aria-hidden="true" />
+                  ) : presetId === 'lateral' ? (
+                    <Eye className="h-3 w-3" aria-hidden="true" />
+                  ) : (
+                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  <span>{CAMERA_PRESETS[presetId].label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Controle segmentado Modo 3D / Modo 2D */}
+          <div
+            role="group"
+            aria-label="Modo de visualização do intérprete"
+            className="inline-flex items-center gap-0.5 rounded-lg bg-[var(--es-surface)] p-0.5 border border-[var(--es-border)]"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('3d')}
+              aria-pressed={viewMode === '3d'}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === '3d'
+                  ? 'bg-[var(--es-btn-blue)] text-white'
+                  : 'text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+              }`}
+            >
+              <Box className="h-3 w-3" aria-hidden="true" />
+              <span>3D</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('2d')}
+              aria-pressed={viewMode === '2d'}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === '2d'
+                  ? 'bg-[var(--es-btn-green)] text-white'
+                  : 'text-[var(--es-text)] hover:bg-[var(--es-green-soft)]'
+              }`}
+            >
+              <Layers className="h-3 w-3" aria-hidden="true" />
+              <span>2D</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

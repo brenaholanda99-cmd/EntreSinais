@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { createHandPhysicsState, resetHandPhysics, stepHandPhysics } from './handPhysics';
 import type { ArmPoseTarget, FingerAngles, HandShapePose, SignPoseSample } from './signPoses';
 
 export interface FingerJointChain {
@@ -39,11 +41,22 @@ export interface InterpreterRig {
   leftArm: ArmRig;
   rightArm: ArmRig;
   trajectoryGroup: THREE.Group;
-  applyPose: (pose: SignPoseSample, isBlinking: boolean, showTrajectory: boolean) => void;
+  applyPose: (
+    pose: SignPoseSample,
+    isBlinking: boolean,
+    showTrajectory: boolean,
+    options?: { physicsSolved?: boolean; dtSec?: number; signId?: string }
+  ) => void;
+  resetPhysics: (pose: SignPoseSample, signId?: string) => void;
   dispose: () => void;
 }
 
 // Objetos matemáticos pré-alocados para zero alocação por quadro no loop WebGL
+// Pálpebra: ângulo (rad) aberta e fechada; sobrancelha: altura base no rosto
+const LID_OPEN = -1.22;
+const LID_CLOSED = 0.98;
+const BROW_BASE_Y = 0.188;
+
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
@@ -55,6 +68,9 @@ const _xAxis = new THREE.Vector3();
 const _yAxis = new THREE.Vector3();
 const _zAxis = new THREE.Vector3();
 const _mat4 = new THREE.Matrix4();
+const _q1 = new THREE.Quaternion();
+const _handAxis = new THREE.Vector3();
+const _forePole = new THREE.Vector3();
 
 function createCapsule(radius: number, length: number, radSegs = 12, capSegs = 6): THREE.CapsuleGeometry {
   return new THREE.CapsuleGeometry(radius, length, capSegs, radSegs);
@@ -109,8 +125,10 @@ function buildFingerChain(
   seg3.castShadow = true;
   dipPivot.add(seg3);
 
-  const nail = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.12, len3 * 0.45, 0.0024), nailMat);
-  nail.position.set(0, len3 * 0.62, -radius * 0.72);
+  // Unha oval rente à superfície do dedo (evita quinas de caixa atravessando a pele)
+  const nail = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), nailMat);
+  nail.scale.set(radius * 0.5, len3 * 0.24, radius * 0.2);
+  nail.position.set(0, len3 * 0.6, -radius * 0.8);
   dipPivot.add(nail);
 
   return { mcpPivot, pipPivot, dipPivot };
@@ -123,8 +141,15 @@ function buildHandRig(side: 'left' | 'right', skinMat: THREE.Material, nailMat: 
 
   const wristPivot = new THREE.Group();
 
-  // Palma esguia e feminina
-  const palmMesh = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.078, 0.021), skinMat);
+  // Junção carpal ovalada para transição contínua entre antebraço e palma ao dobrar o punho
+  const carpalBridge = new THREE.Mesh(new THREE.SphereGeometry(0.0215, 12, 10), skinMat);
+  carpalBridge.scale.set(1.22, 0.85, 0.62);
+  carpalBridge.position.set(0, 0.004, 0);
+  carpalBridge.castShadow = true;
+  wristPivot.add(carpalBridge);
+
+  // Palma arredondada (sem quinas) para leitura clara da configuração de mão
+  const palmMesh = new THREE.Mesh(new RoundedBoxGeometry(0.07, 0.08, 0.025, 4, 0.0115), skinMat);
   palmMesh.position.set(0, 0.042, 0);
   palmMesh.castShadow = true;
   palmMesh.receiveShadow = true;
@@ -147,7 +172,7 @@ function buildHandRig(side: 'left' | 'right', skinMat: THREE.Material, nailMat: 
   thumbBase.position.set(thumbSide * 0.031, 0.024, 0.009);
   wristPivot.add(thumbBase);
 
-  const thumbSeg1 = new THREE.Mesh(createCapsule(0.0096, 0.015, 10, 5), skinMat);
+  const thumbSeg1 = new THREE.Mesh(createCapsule(0.0112, 0.015, 12, 6), skinMat);
   thumbSeg1.position.y = 0.014;
   thumbSeg1.castShadow = true;
   thumbBase.add(thumbSeg1);
@@ -156,7 +181,7 @@ function buildHandRig(side: 'left' | 'right', skinMat: THREE.Material, nailMat: 
   thumbMid.position.y = 0.028;
   thumbBase.add(thumbMid);
 
-  const thumbSeg2 = new THREE.Mesh(createCapsule(0.0086, 0.012, 10, 5), skinMat);
+  const thumbSeg2 = new THREE.Mesh(createCapsule(0.0100, 0.012, 12, 6), skinMat);
   thumbSeg2.position.y = 0.012;
   thumbSeg2.castShadow = true;
   thumbMid.add(thumbSeg2);
@@ -165,20 +190,21 @@ function buildHandRig(side: 'left' | 'right', skinMat: THREE.Material, nailMat: 
   thumbTip.position.y = 0.024;
   thumbMid.add(thumbTip);
 
-  const thumbSeg3 = new THREE.Mesh(createCapsule(0.0078, 0.008, 10, 5), skinMat);
+  const thumbSeg3 = new THREE.Mesh(createCapsule(0.0090, 0.008, 12, 6), skinMat);
   thumbSeg3.position.y = 0.01;
   thumbSeg3.castShadow = true;
   thumbTip.add(thumbSeg3);
 
-  const thumbNail = new THREE.Mesh(new THREE.BoxGeometry(0.0096, 0.0095, 0.0022), nailMat);
-  thumbNail.position.set(thumbSide * 0.003, 0.013, -0.0065);
+  const thumbNail = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), nailMat);
+  thumbNail.scale.set(0.0048, 0.0062, 0.0019);
+  thumbNail.position.set(thumbSide * 0.003, 0.013, -0.0078);
   thumbTip.add(thumbNail);
 
   // Quatro dedos proporcionais
-  const index = buildFingerChain(thumbSide * 0.023, 0.081, 0.0078, 0.033, 0.023, 0.017, skinMat, nailMat);
-  const middle = buildFingerChain(thumbSide * 0.0075, 0.084, 0.008, 0.037, 0.026, 0.018, skinMat, nailMat);
-  const ring = buildFingerChain(-thumbSide * 0.0085, 0.082, 0.0076, 0.033, 0.023, 0.016, skinMat, nailMat);
-  const pinky = buildFingerChain(-thumbSide * 0.024, 0.078, 0.0068, 0.026, 0.018, 0.014, skinMat, nailMat);
+  const index = buildFingerChain(thumbSide * 0.0235, 0.082, 0.0089, 0.033, 0.023, 0.017, skinMat, nailMat);
+  const middle = buildFingerChain(thumbSide * 0.0078, 0.085, 0.0091, 0.037, 0.026, 0.018, skinMat, nailMat);
+  const ring = buildFingerChain(-thumbSide * 0.0085, 0.083, 0.0087, 0.033, 0.023, 0.016, skinMat, nailMat);
+  const pinky = buildFingerChain(-thumbSide * 0.0245, 0.079, 0.0079, 0.026, 0.018, 0.014, skinMat, nailMat);
 
   wristPivot.add(index.mcpPivot, middle.mcpPivot, ring.mcpPivot, pinky.mcpPivot);
 
@@ -260,8 +286,9 @@ function solveArmIK(arm: ArmRig, target: ArmPoseTarget) {
   const hSq = Math.max(0, l1 * l1 - a * a);
   const h = Math.sqrt(hSq);
 
-  const sideX = arm.side === 'right' ? -0.95 : 0.95;
-  _pole.set(sideX, -0.78, -0.32).normalize();
+  // Polo anatômico: cotovelo aponta naturalmente para baixo, levemente para fora e para trás
+  const sideX = arm.side === 'right' ? -0.36 : 0.36;
+  _pole.set(sideX, -1.0, -0.22).normalize();
 
   const dot = _pole.dot(_dir);
   _v2.copy(_pole).addScaledVector(_dir, -dot);
@@ -274,15 +301,20 @@ function solveArmIK(arm: ArmRig, target: ArmPoseTarget) {
   _elbow.copy(S).addScaledVector(_dir, a).addScaledVector(_v2, h);
 
   orientSegmentAlong(arm.upperArmGroup, S, _elbow, _pole);
-  orientSegmentAlong(arm.foreArmGroup, _elbow, W, _pole);
+
+  // Pronação/supinação suave do antebraço acompanhando a rotação real da mão
+  _q1.set(target.handQuat[0], target.handQuat[1], target.handQuat[2], target.handQuat[3]);
+  _handAxis.set(0, 0, -1).applyQuaternion(_q1);
+  _forePole.copy(_pole).multiplyScalar(0.45).addScaledVector(_handAxis, 0.55);
+  if (_forePole.lengthSq() < 1e-4) {
+    _forePole.copy(_pole);
+  } else {
+    _forePole.normalize();
+  }
+  orientSegmentAlong(arm.foreArmGroup, _elbow, W, _forePole);
 
   arm.hand.wristPivot.position.copy(W);
-  arm.hand.wristPivot.quaternion.set(
-    target.handQuat[0],
-    target.handQuat[1],
-    target.handQuat[2],
-    target.handQuat[3]
-  );
+  arm.hand.wristPivot.quaternion.copy(_q1);
 
   applyHandShape(arm.hand, target.handShape, arm.side);
 }
@@ -300,7 +332,7 @@ export function createInterpreterRig(): InterpreterRig {
     return item;
   };
 
-  // --- Materiais PBR inspirados na Maya (Hand Talk) ---
+  // --- Materiais PBR do avatar original EntreSinais (paleta da identidade do projeto) ---
   const skinMat = track(
     new THREE.MeshStandardMaterial({
       color: 0xa66747,
@@ -317,31 +349,24 @@ export function createInterpreterRig(): InterpreterRig {
   );
   const nailMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xd9a78c,
-      roughness: 0.36,
+      color: 0xd6a084,
+      roughness: 0.5,
       metalness: 0.04,
     })
   );
-  // Blusa azul-gelo clara estilo Hand Talk para alto contraste das mãos morenas diante do tronco
+  // Camiseta verde da identidade EntreSinais: alto contraste com as mãos diante do tronco
   const blouseMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xd8e6f5,
+      color: 0x2f9a80,
       roughness: 0.72,
       metalness: 0.03,
     })
   );
   const blouseTrimMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x1e4c7a,
+      color: 0xf0b85c,
       roughness: 0.64,
       metalness: 0.06,
-    })
-  );
-  const blouseAccentMat = track(
-    new THREE.MeshStandardMaterial({
-      color: 0x0ea5e9,
-      roughness: 0.55,
-      metalness: 0.08,
     })
   );
   const hairMat = track(
@@ -349,20 +374,6 @@ export function createInterpreterRig(): InterpreterRig {
       color: 0x1e130e,
       roughness: 0.85,
       metalness: 0.02,
-    })
-  );
-  const glassesMat = track(
-    new THREE.MeshStandardMaterial({
-      color: 0x1b2838,
-      roughness: 0.28,
-      metalness: 0.35,
-    })
-  );
-  const goldAccentMat = track(
-    new THREE.MeshStandardMaterial({
-      color: 0xf0c15a,
-      roughness: 0.25,
-      metalness: 0.75,
     })
   );
   const browMat = track(
@@ -386,9 +397,15 @@ export function createInterpreterRig(): InterpreterRig {
       metalness: 0.05,
     })
   );
+  const pupilMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x0b0605, roughness: 0.15, metalness: 0.05 })
+  );
+  const mouthMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x3a0f0c, roughness: 0.6, metalness: 0 })
+  );
   const smileMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x7c362a,
+      color: 0xa04a3d,
       roughness: 0.48,
       metalness: 0,
     })
@@ -470,21 +487,22 @@ export function createInterpreterRig(): InterpreterRig {
   collarRing.position.set(0, 1.325, 0.018);
   torsoGroup.add(collarRing);
 
-  // Pequeno broche de acessibilidade/Libras no peito esquerdo
-  const lapelPin = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.014, 0.014, 0.006, 16)),
-    blouseAccentMat
-  );
-  lapelPin.rotation.x = Math.PI / 2;
-  lapelPin.position.set(0.088, 1.22, 0.098);
-  torsoGroup.add(lapelPin);
+  // Ombros arredondados escondem a junção dos braços e dão silhueta mais natural
+  const shoulderGeo = track(new THREE.SphereGeometry(0.052, 20, 16));
+  for (const sx of [-1, 1]) {
+    const shoulder = new THREE.Mesh(shoulderGeo, blouseMat);
+    shoulder.scale.set(1, 0.95, 0.9);
+    shoulder.position.set(sx * 0.188, 1.268, 0.006);
+    shoulder.castShadow = true;
+    torsoGroup.add(shoulder);
+  }
 
-  // --- Pescoço delicado e Cabeça Feminina (Maya) ---
+  // --- Pescoço e cabeça (rosto livre: testa, sobrancelhas e olhos legíveis para as marcações não-manuais) ---
   const neck = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.041, 0.047, 0.105, 16)),
+    track(new THREE.CylinderGeometry(0.048, 0.056, 0.14, 24)),
     skinShadowMat
   );
-  neck.position.set(0, 1.36, 0.006);
+  neck.position.set(0, 1.375, 0.006);
   neck.castShadow = true;
   root.add(neck);
 
@@ -492,58 +510,53 @@ export function createInterpreterRig(): InterpreterRig {
   headGroup.position.set(0, 1.435, 0.01);
   root.add(headGroup);
 
-  const cranium = new THREE.Mesh(track(new THREE.SphereGeometry(0.118, 26, 22)), skinMat);
+  const cranium = new THREE.Mesh(track(new THREE.SphereGeometry(0.118, 56, 40)), skinMat);
   cranium.scale.set(0.89, 1.07, 0.92);
   cranium.position.set(0, 0.122, 0);
   cranium.castShadow = true;
   cranium.receiveShadow = true;
   headGroup.add(cranium);
 
-  const chin = new THREE.Mesh(track(new THREE.SphereGeometry(0.056, 16, 14)), skinMat);
-  chin.scale.set(0.92, 0.72, 0.86);
-  chin.position.set(0, 0.032, 0.026);
-  headGroup.add(chin);
+  const jaw = new THREE.Mesh(track(new THREE.SphereGeometry(0.062, 48, 32)), skinMat);
+  jaw.scale.set(0.98, 0.8, 0.94);
+  jaw.position.set(0, 0.05, 0.008);
+  jaw.castShadow = true;
+  headGroup.add(jaw);
 
-  // Orelhas com brincos dourados discretos
-  const earGeo = track(new THREE.SphereGeometry(0.021, 12, 12));
-  const earringGeo = track(new THREE.SphereGeometry(0.0085, 10, 10));
+  const earGeo = track(new THREE.SphereGeometry(0.021, 14, 12));
   for (const sx of [-1, 1]) {
-    const ear = new THREE.Mesh(earGeo, skinShadowMat);
+    const ear = new THREE.Mesh(earGeo, skinMat);
     ear.scale.set(0.45, 1, 0.65);
     ear.position.set(sx * 0.105, 0.112, 0);
     headGroup.add(ear);
-
-    const earring = new THREE.Mesh(earringGeo, goldAccentMat);
-    earring.position.set(sx * 0.107, 0.09, 0.004);
-    headGroup.add(earring);
   }
 
-  // Cabelo crespo curto volumoso estilizado (Maya)
+  // Cabelo crespo curto, recuado para deixar a testa e as sobrancelhas visíveis
   const hairBase = new THREE.Mesh(
-    track(new THREE.SphereGeometry(0.128, 22, 18, 0, Math.PI * 2, 0, Math.PI * 0.65)),
+    track(new THREE.SphereGeometry(0.124, 26, 20, 0, Math.PI * 2, 0, Math.PI * 0.5)),
     hairMat
   );
-  hairBase.scale.set(0.95, 1.04, 0.96);
-  hairBase.position.set(0, 0.142, -0.012);
-  hairBase.rotation.x = -0.24;
+  hairBase.scale.set(0.96, 1.04, 1.0);
+  hairBase.position.set(0, 0.138, -0.014);
+  hairBase.rotation.x = -0.5;
   hairBase.castShadow = true;
   headGroup.add(hairBase);
 
   const curlPositions: [number, number, number, number][] = [
-    [0, 0.255, 0.02, 0.048],
-    [-0.055, 0.245, 0.03, 0.044],
-    [0.055, 0.245, 0.03, 0.044],
-    [-0.095, 0.21, 0.015, 0.042],
-    [0.095, 0.21, 0.015, 0.042],
-    [-0.11, 0.165, -0.015, 0.038],
-    [0.11, 0.165, -0.015, 0.038],
-    [-0.075, 0.225, -0.055, 0.046],
-    [0.075, 0.225, -0.055, 0.046],
-    [0, 0.235, -0.075, 0.05],
-    [-0.03, 0.24, 0.068, 0.032],
-    [0.038, 0.238, 0.066, 0.032],
+    [0, 0.262, -0.02, 0.05],
+    [-0.058, 0.25, -0.012, 0.046],
+    [0.058, 0.25, -0.012, 0.046],
+    [-0.098, 0.218, -0.03, 0.044],
+    [0.098, 0.218, -0.03, 0.044],
+    [-0.108, 0.17, -0.05, 0.04],
+    [0.108, 0.17, -0.05, 0.04],
+    [-0.06, 0.232, -0.07, 0.048],
+    [0.06, 0.232, -0.07, 0.048],
+    [0, 0.226, -0.09, 0.052],
+    [-0.03, 0.272, 0.03, 0.034],
+    [0.034, 0.27, 0.03, 0.034],
   ];
-  const curlGeo = track(new THREE.SphereGeometry(1, 12, 10));
+  const curlGeo = track(new THREE.SphereGeometry(1, 14, 12));
   for (const [cx, cy, cz, cr] of curlPositions) {
     const curl = new THREE.Mesh(curlGeo, hairMat);
     curl.scale.setScalar(cr);
@@ -552,80 +565,88 @@ export function createInterpreterRig(): InterpreterRig {
     headGroup.add(curl);
   }
 
-  // Nariz sutil
-  const nose = new THREE.Mesh(track(createCapsule(0.0105, 0.02, 8, 5)), skinShadowMat);
-  nose.rotation.x = -0.28;
-  nose.position.set(0, 0.108, 0.109);
+  // Nariz arredondado
+  const nose = new THREE.Mesh(track(new THREE.SphereGeometry(0.0125, 14, 12)), skinShadowMat);
+  nose.scale.set(1.08, 0.92, 0.95);
+  nose.position.set(0, 0.104, 0.106);
   headGroup.add(nose);
 
-  // Olhos expressivos com brilho
+  // Olhos grandes com pálpebras: o piscar fecha a pálpebra em vez de achatar o olho
+  const lidGeo = track(new THREE.SphereGeometry(0.0232, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.58));
+  const scleraGeo = track(new THREE.SphereGeometry(0.0205, 20, 16));
+  const irisGeo = track(new THREE.SphereGeometry(0.0132, 18, 14));
+  const pupilGeo = track(new THREE.SphereGeometry(0.0072, 14, 10));
+  const glintGeo = track(new THREE.SphereGeometry(0.0029, 8, 8));
+  const eyeLids: THREE.Group[] = [];
   const buildEye = (xOffset: number) => {
     const eyeGrp = new THREE.Group();
-    eyeGrp.position.set(xOffset, 0.132, 0.096);
+    eyeGrp.position.set(xOffset, 0.132, 0.092);
 
-    const sclera = new THREE.Mesh(track(new THREE.SphereGeometry(0.0155, 14, 12)), scleraMat);
-    sclera.scale.set(1.12, 1, 0.55);
+    const sclera = new THREE.Mesh(scleraGeo, scleraMat);
+    sclera.scale.set(1.05, 1, 0.72);
     eyeGrp.add(sclera);
 
-    const iris = new THREE.Mesh(track(new THREE.SphereGeometry(0.0095, 12, 10)), irisMat);
-    iris.scale.set(1, 1, 0.55);
-    iris.position.set(0, 0, 0.006);
+    const iris = new THREE.Mesh(irisGeo, irisMat);
+    iris.scale.set(1, 1, 0.5);
+    iris.position.set(0, 0, 0.0092);
     eyeGrp.add(iris);
 
-    const catchlight = new THREE.Mesh(track(new THREE.SphereGeometry(0.0026, 8, 8)), scleraMat);
-    catchlight.position.set(0.003, 0.003, 0.0105);
-    eyeGrp.add(catchlight);
+    const pupil = new THREE.Mesh(pupilGeo, pupilMat);
+    pupil.scale.set(1, 1, 0.5);
+    pupil.position.set(0, 0, 0.0124);
+    eyeGrp.add(pupil);
+
+    const glint = new THREE.Mesh(glintGeo, scleraMat);
+    glint.position.set(0.0042, 0.0046, 0.0148);
+    eyeGrp.add(glint);
+
+    const lidPivot = new THREE.Group();
+    const lid = new THREE.Mesh(lidGeo, skinMat);
+    lid.scale.set(1.05, 1, 0.76);
+    lidPivot.add(lid);
+    lidPivot.rotation.x = LID_OPEN;
+    eyeGrp.add(lidPivot);
+    eyeLids.push(lidPivot);
 
     return eyeGrp;
   };
-  const leftEye = buildEye(0.039);
-  const rightEye = buildEye(-0.039);
+  const leftEye = buildEye(0.038);
+  const rightEye = buildEye(-0.038);
   headGroup.add(leftEye, rightEye);
 
-  // Óculos icônicos da Maya (aros arredondados + ponte + hastes laterais)
-  const rimGeo = track(new THREE.TorusGeometry(0.026, 0.0036, 10, 24));
-  const leftRim = new THREE.Mesh(rimGeo, glassesMat);
-  leftRim.position.set(0.04, 0.131, 0.108);
-  leftRim.rotation.y = 0.12;
-  const rightRim = new THREE.Mesh(rimGeo, glassesMat);
-  rightRim.position.set(-0.04, 0.131, 0.108);
-  rightRim.rotation.y = -0.12;
-
-  const glassesBridge = new THREE.Mesh(
-    track(createCapsule(0.0028, 0.022, 6, 4)),
-    glassesMat
-  );
-  glassesBridge.rotation.z = Math.PI / 2;
-  glassesBridge.position.set(0, 0.134, 0.111);
-
-  const templeGeo = track(createCapsule(0.0024, 0.088, 6, 4));
-  const leftTemple = new THREE.Mesh(templeGeo, glassesMat);
-  leftTemple.rotation.x = Math.PI / 2;
-  leftTemple.position.set(0.078, 0.132, 0.062);
-  const rightTemple = new THREE.Mesh(templeGeo, glassesMat);
-  rightTemple.rotation.x = Math.PI / 2;
-  rightTemple.position.set(-0.078, 0.132, 0.062);
-
-  headGroup.add(leftRim, rightRim, glassesBridge, leftTemple, rightTemple);
-
-  // Sobrancelhas animáveis (visíveis acima da armação)
-  const browGeo = track(createCapsule(0.0052, 0.026, 8, 4));
+  // Sobrancelhas animáveis sobre a pele da testa
+  const browGeo = track(createCapsule(0.0064, 0.034, 10, 6));
   const leftEyebrow = new THREE.Mesh(browGeo, browMat);
-  leftEyebrow.rotation.z = Math.PI / 2 - 0.09;
-  leftEyebrow.position.set(0.041, 0.167, 0.1);
+  leftEyebrow.rotation.set(-0.32, 0, Math.PI / 2 - 0.09);
+  leftEyebrow.position.set(0.039, BROW_BASE_Y, 0.086);
 
   const rightEyebrow = new THREE.Mesh(browGeo, browMat);
-  rightEyebrow.rotation.z = Math.PI / 2 + 0.09;
-  rightEyebrow.position.set(-0.041, 0.167, 0.1);
+  rightEyebrow.rotation.set(-0.32, 0, Math.PI / 2 + 0.09);
+  rightEyebrow.position.set(-0.039, BROW_BASE_Y, 0.086);
   headGroup.add(leftEyebrow, rightEyebrow);
 
-  // Sorriso acolhedor
+  // Boca: interior escuro, dentes superiores, lábio superior e curva do sorriso (lábio inferior)
+  const mouthInterior = new THREE.Mesh(track(new THREE.SphereGeometry(0.02, 18, 12)), mouthMat);
+  mouthInterior.scale.set(1.05, 0.34, 0.22);
+  mouthInterior.position.set(0, 0.07, 0.0985);
+  headGroup.add(mouthInterior);
+
+  const teeth = new THREE.Mesh(track(new THREE.SphereGeometry(0.017, 16, 10)), scleraMat);
+  teeth.scale.set(1, 0.18, 0.2);
+  teeth.position.set(0, 0.0745, 0.1);
+  headGroup.add(teeth);
+
+  const upperLip = new THREE.Mesh(track(createCapsule(0.0041, 0.03, 8, 6)), smileMat);
+  upperLip.rotation.z = Math.PI / 2;
+  upperLip.position.set(0, 0.0785, 0.0985);
+  headGroup.add(upperLip);
+
   const smileMesh = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.022, 0.0042, 8, 18, Math.PI * 0.74)),
+    track(new THREE.TorusGeometry(0.022, 0.0052, 10, 22, Math.PI * 0.74)),
     smileMat
   );
   smileMesh.rotation.z = Math.PI + Math.PI * 0.13;
-  smileMesh.position.set(0, 0.072, 0.104);
+  smileMesh.position.set(0, 0.0825, 0.0985);
   headGroup.add(smileMesh);
 
   // --- Braços Femininos Articulados (IK 2 segmentos + mãos 5 dedos) ---
@@ -668,6 +689,7 @@ export function createInterpreterRig(): InterpreterRig {
       track(createCapsule(0.027, foreLen - 0.045, 12, 6)),
       skinMat
     );
+    foreSkin.scale.set(1.06, 1, 0.86);
     foreSkin.position.y = foreLen * 0.5;
     foreSkin.castShadow = true;
     foreArmGroup.add(foreSkin);
@@ -755,25 +777,49 @@ export function createInterpreterRig(): InterpreterRig {
     trajectoryGroup.add(activeConeMesh);
   };
 
-  const applyPose = (pose: SignPoseSample, isBlinking: boolean, showTrajectory: boolean) => {
-    solveArmIK(leftArm, pose.leftArm);
-    solveArmIK(rightArm, pose.rightArm);
+  const internalPhysics = createHandPhysicsState();
 
-    headGroup.rotation.set(pose.headPitch, pose.headYaw, 0);
+  const applyPose = (
+    pose: SignPoseSample,
+    isBlinking: boolean,
+    showTrajectory: boolean,
+    options?: { physicsSolved?: boolean; dtSec?: number; signId?: string }
+  ) => {
+    const activePose = options?.physicsSolved
+      ? pose
+      : stepHandPhysics(
+          internalPhysics,
+          pose,
+          options?.dtSec ?? 1 / 60,
+          options?.signId ?? ''
+        );
 
-    const browY = 0.167 + pose.eyebrowLift * 0.012;
+    solveArmIK(leftArm, activePose.leftArm);
+    solveArmIK(rightArm, activePose.rightArm);
+
+    headGroup.rotation.set(activePose.headPitch, activePose.headYaw, 0);
+
+    const browY = BROW_BASE_Y + activePose.eyebrowLift * 0.014;
     leftEyebrow.position.y = browY;
     rightEyebrow.position.y = browY;
-    leftEyebrow.rotation.z = Math.PI / 2 - 0.09 - pose.eyebrowLift * 0.12;
-    rightEyebrow.rotation.z = Math.PI / 2 + 0.09 + pose.eyebrowLift * 0.12;
+    leftEyebrow.rotation.z = Math.PI / 2 - 0.09 - activePose.eyebrowLift * 0.14;
+    rightEyebrow.rotation.z = Math.PI / 2 + 0.09 + activePose.eyebrowLift * 0.14;
 
-    const blinkScale = isBlinking ? 0.12 : 1;
-    leftEye.scale.y = blinkScale;
-    rightEye.scale.y = blinkScale;
+    // Piscar fecha a pálpebra; sorriso aperta levemente os olhos (bochechas sobem)
+    const lidAngle = isBlinking ? LID_CLOSED : LID_OPEN + activePose.smileAmount * 0.12;
+    for (const lid of eyeLids) lid.rotation.x = lidAngle;
 
-    smileMesh.scale.set(0.88 + pose.smileAmount * 0.22, 0.68 + pose.smileAmount * 0.42, 1);
+    const smile = activePose.smileAmount;
+    smileMesh.scale.set(0.88 + smile * 0.22, 0.68 + smile * 0.42, 1);
+    mouthInterior.scale.set(1.05 + smile * 0.18, 0.34 + smile * 0.3, 0.22);
+    teeth.scale.set(1 + smile * 0.15, Math.max(0.01, (smile - 0.25) * 0.3), 0.2);
+    upperLip.scale.set(0.9 + smile * 0.25, 1, 1);
 
-    updateTrajectory(pose.trajectoryPoints, pose.trajectoryColor, showTrajectory);
+    updateTrajectory(activePose.trajectoryPoints, activePose.trajectoryColor, showTrajectory);
+  };
+
+  const resetPhysics = (pose: SignPoseSample, signId = '') => {
+    resetHandPhysics(internalPhysics, pose, signId);
   };
 
   const dispose = () => {
@@ -796,6 +842,7 @@ export function createInterpreterRig(): InterpreterRig {
     rightArm,
     trajectoryGroup,
     applyPose,
+    resetPhysics,
     dispose,
   };
 }

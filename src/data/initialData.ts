@@ -630,7 +630,14 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
     contextoUso:
       'Demonstra à turma como a mesma base manual (BOM + positivo) muda de pergunta para resposta apenas pela expressão facial.',
     distratores: ['Obrigado(a)', 'Por favor', 'Sala de aula'],
-    videoApoio: BIBLIOTECA_INICIAL[0].videos[2],
+    videoApoio: {
+      id: 'UvWb6tBUx6w',
+      titulo: 'Libras - Tudo bem',
+      canal: 'Incluir Tecnologia',
+      url: 'https://www.youtube.com/watch?v=UvWb6tBUx6w',
+      dicaAplicacao:
+        'Referência frame a frame do sinal Tudo bem: abertura diante do queixo/boca (BOM) seguida de punho fechado com polegar positivo na altura do peito.',
+    },
   },
   {
     id: 'sign-obrigado',
@@ -640,29 +647,36 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
     isSinalComposto: false,
     etapasMovimento: [
       {
-        labelSemSpoiler: 'Etapa 1 de 2 · Pontas dos dedos na testa',
-        labelCompleta: 'Etapa 1: Contato na testa',
+        labelSemSpoiler: 'Etapa 1 de 2 · Mão esquerda no peito e direita na testa',
+        labelCompleta: 'Etapa 1: Apoio no peito e contato na testa',
         descricao:
-          'As pontas dos dedos da mão plana aberta (palma voltada para si) tocam suavemente o centro da testa.',
+          'A mão esquerda aberta repousa horizontalmente sobre o centro do peito enquanto as pontas dos dedos da mão direita aberta (palma para si) tocam a testa.',
       },
       {
-        labelSemSpoiler: 'Etapa 2 de 2 · Arco da testa para frente',
-        labelCompleta: 'Etapa 2: Direcionamento cordial',
+        labelSemSpoiler: 'Etapa 2 de 2 · Mão direita avança da testa mantendo apoio no peito',
+        labelCompleta: 'Etapa 2: Direcionamento cordial com duas mãos',
         descricao:
-          'A mão descreve um arco suave da testa para frente e levemente para baixo em direção ao interlocutor, acompanhado de leve inclinação afirmativa de cabeça.',
+          'Mantendo a mão esquerda sobre o peito, a mão direita desloca-se suavemente da testa para frente e levemente à direita com inclinação cordial de cabeça.',
       },
     ],
     imagemUrl: '/src/assets/images/sinal_obrigado_1796723574487.jpg',
     imagemAlt:
-      'Demonstração mostrando mão aberta com pontas dos dedos tocando a testa e se deslocando para frente em direção ao interlocutor.',
-    configuracaoMao: 'Mão plana aberta com dedos juntos e estendidos.',
-    pontoArticulacao: 'Centro da testa.',
-    movimento: 'Deslocamento suave em arco da testa para frente, em direção à pessoa com quem se fala.',
+      'Demonstração mostrando mão esquerda apoiada no peito e mão direita tocando a testa e avançando para frente.',
+    configuracaoMao: 'Ambas as mãos abertas planas com polegar afastado naturalmente.',
+    pontoArticulacao: 'Centro do peito (mão esquerda) e testa (mão direita).',
+    movimento: 'Mão direita parte da testa para frente mantendo a mão esquerda sobre o peito.',
     expressaoNaoManual: 'Expressão cordial e leve inclinação afirmativa de cabeça.',
     contextoUso:
-      'Usado ao agradecer a um colega ou professor após receber ajuda, material ou resposta durante a aula.',
+      'Referência bimanual demonstrada pelo canal Incluir Tecnologia ao agradecer um colega ou professor em sala de aula.',
     distratores: ['Bom dia', 'Escola', 'Ajuda'],
-    videoApoio: BIBLIOTECA_INICIAL[0].videos[1],
+    videoApoio: {
+      id: 'HqAhzPbdn8w',
+      titulo: 'Libras - Obrigado',
+      canal: 'Incluir Tecnologia',
+      url: 'https://www.youtube.com/watch?v=HqAhzPbdn8w',
+      dicaAplicacao:
+        'Observe o uso coordenado das duas mãos: esquerda apoiada no peito e direita partindo da testa para frente.',
+    },
   },
   {
     id: 'sign-por-favor',
@@ -672,31 +686,38 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
     isSinalComposto: false,
     etapasMovimento: [
       {
-        labelSemSpoiler: 'Etapa 1 de 2 · Palmas unidas ao centro do peito',
-        labelCompleta: 'Etapa 1: União das mãos',
+        labelSemSpoiler: 'Etapa 1 de 2 · Mãos horizontais diante do peito com polegares para cima',
+        labelCompleta: 'Etapa 1: Posição horizontal diante do peito',
         descricao:
-          'As duas mãos abertas e espalmadas unem-se palma a palma na altura do centro do peito, com os dedos apontando para cima.',
+          'As duas mãos abertas ficam horizontais diante do peito, com as palmas voltadas para o corpo, pontas dos dedos unidas no centro e polegares apontados para cima.',
       },
       {
-        labelSemSpoiler: 'Etapa 2 de 2 · Movimento cordial em direção ao corpo',
-        labelCompleta: 'Etapa 2: Gesto suave de pedido',
+        labelSemSpoiler: 'Etapa 2 de 2 · Pequena inclinação cortês com as mãos unidas',
+        labelCompleta: 'Etapa 2: Movimento suave de pedido',
         descricao:
-          'As mãos unidas fazem um pequeno movimento suave puxando levemente em direção ao peito, com expressão educada de pedido.',
+          'As pontas dos dedos mantêm-se próximas enquanto as mãos realizam um leve movimento suave junto ao peito acompanhado de expressão polida.',
       },
     ],
     imagemUrl: '/src/assets/images/sinal_por_favor_1796723574451.jpg',
     imagemAlt:
-      'Demonstração mostrando as duas mãos espalmadas unidas palma a palma na altura do peito com movimento suave cordial.',
-    configuracaoMao: 'Ambas as mãos planas abertas, com palmas unidas uma de frente para a outra.',
-    pontoArticulacao: 'À frente do centro do peito.',
+      'Demonstração mostrando as duas mãos horizontais diante do peito com palmas para o corpo e polegares levantados.',
+    configuracaoMao: 'Ambas as mãos planas horizontais com palmas para dentro e polegares para cima.',
+    pontoArticulacao: 'À frente do centro superior do peito.',
     movimento:
-      'Pequeno movimento suave puxando as mãos unidas em direção ao corpo, acompanhado de feição polida.',
+      'Leve movimento suave das mãos diante do peito mantendo as pontas dos dedos unidas ao centro.',
     expressaoNaoManual:
       'Expressão serena, educada e de solicitação cortês — sem essa marcação facial, o gesto perde o tom de pedido.',
     contextoUso:
       'Fundamental nos combinados de sala de aula ao pedir um material emprestado ou solicitar licença para passar.',
     distratores: ['Tudo bem?', 'Fração', 'Biblioteca'],
-    videoApoio: BIBLIOTECA_INICIAL[0].videos[2],
+    videoApoio: {
+      id: 'nbPUilZ0tcA',
+      titulo: 'Libras - Por Favor',
+      canal: 'Incluir Tecnologia',
+      url: 'https://www.youtube.com/watch?v=nbPUilZ0tcA',
+      dicaAplicacao:
+        'Repare no alinhamento horizontal das mãos diante do peito com polegares voltados para cima e dorso voltado à câmera.',
+    },
   },
   {
     id: 'sign-escola',
@@ -709,27 +730,34 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
         labelSemSpoiler: 'Etapa 1 de 2 · Mãos em ângulo superior (telhado)',
         labelCompleta: 'Etapa 1: Sinal de CASA',
         descricao:
-          'As duas mãos abertas encostam as pontas dos dedos formando um telhado angular à frente do peito/ombros.',
+          'As duas mãos planas encostam as pontas dos dedos no alto do peito formando um telhado angular, com os dorsos visíveis para frente.',
       },
       {
-        labelSemSpoiler: 'Etapa 2 de 2 · Palmas para cima abrindo como livro',
+        labelSemSpoiler: 'Etapa 2 de 2 · Palma esquerda para cima recebendo toques da mão direita',
         labelCompleta: 'Etapa 2: Sinal de ESTUDAR',
         descricao:
-          'Em seguida, as mãos descem ao espaço neutro com palmas voltadas para cima, abrindo e oscilando suavemente como um livro aberto.',
+          'Em seguida, a mão esquerda fica aberta com a palma para cima no espaço neutro enquanto a mão direita realiza leves toques sobre ela.',
       },
     ],
     imagemUrl: '/src/assets/images/sinal_escola_1796723574569.jpg',
     imagemAlt:
-      'Demonstração em 3D mostrando as duas mãos formando um telhado angular (CASA) seguido do gesto de livro aberto (ESTUDAR).',
-    configuracaoMao: 'Sinal composto: mãos em telhado (CASA) + palmas abertas voltadas para cima (ESTUDAR).',
+      'Demonstração em 3D mostrando as duas mãos formando um telhado angular (CASA) seguido dos toques da mão direita sobre a palma esquerda aberta (ESTUDAR).',
+    configuracaoMao: 'Sinal composto: mãos em telhado (CASA) + palma esquerda aberta recebendo toques (ESTUDAR).',
     pontoArticulacao: 'Espaço neutro à frente do tronco e ombros.',
     movimento:
-      'Composição sequencial em duas partes: primeiro forma-se a estrutura de casa e logo em seguida o gesto de estudo.',
+      'Composição sequencial em duas partes: primeiro forma-se o telhado de CASA e logo em seguida os toques rítmicos de ESTUDAR.',
     expressaoNaoManual: 'Expressão neutra/atenta de apresentação de conceito.',
     contextoUso:
-      'Exemplo clássico de sinal composto em Libras (CASA + ESTUDAR, conforme apresentado no episódio Educação I da TV INES); observar em 3D ajuda a distinguir a ordem dos dois movimentos.',
+      'Exemplo clássico de sinal composto em Libras (CASA + ESTUDAR, conforme os vídeos de referência do canal Incluir Tecnologia); observar em 3D ajuda a distinguir a ordem dos dois movimentos.',
     distratores: ['Por favor', 'Bom dia', 'Obrigado(a)'],
-    videoApoio: BIBLIOTECA_INICIAL[2].videos[0],
+    videoApoio: {
+      id: 'bNjQVwyxSGk',
+      titulo: 'Libras - Estudar (composição com Casa)',
+      canal: 'Incluir Tecnologia',
+      url: 'https://www.youtube.com/watch?v=bNjQVwyxSGk',
+      dicaAplicacao:
+        'Base visual da segunda etapa (ESTUDAR): palma esquerda aberta para cima recebendo dois toques suaves da mão direita.',
+    },
   },
   {
     id: 'sign-ajuda',
@@ -739,32 +767,39 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
     isSinalComposto: true,
     etapasMovimento: [
       {
-        labelSemSpoiler: 'Etapa 1 de 2 · Punho com polegar apoiado na palma aberta',
-        labelCompleta: 'Etapa 1: Posição de apoio',
+        labelSemSpoiler: 'Etapa 1 de 2 · Mão direita aberta vertical apoiada pela esquerda',
+        labelCompleta: 'Etapa 1: Posição de apoio na base',
         descricao:
-          'A mão dominante fechada com polegar levantado repousa sobre a palma aberta (voltada para cima) da outra mão.',
+          'A mão direita aberta posiciona-se verticalmente à frente do peito com a palma para frente enquanto a mão esquerda envolve e sustenta a base do punho.',
       },
       {
         labelSemSpoiler: 'Etapa 2 de 2 · Deslocamento direcional no espaço',
         labelCompleta: 'Etapa 2: Direção do verbo (Eu → Você)',
         descricao:
-          'O conjunto das duas mãos move-se à frente ("eu ajudo você") ou em direção ao próprio corpo ("você me ajuda?").',
+          'O conjunto das duas mãos avança unido à frente ("eu ajudo você") mantendo o apoio firme na base.',
       },
     ],
     imagemUrl: '/src/assets/images/sinal_ajuda_1796723574940.jpg',
     imagemAlt:
-      'Demonstração mostrando uma mão fechada com polegar para cima apoiada sobre a palma aberta da outra mão movendo-se para frente.',
+      'Demonstração mostrando a mão direita aberta erguida apoiada na base pela mão esquerda avançando para frente.',
     configuracaoMao:
-      'Mão dominante fechada com polegar levantado apoiada sobre a palma aberta da mão de apoio.',
+      'Mão direita plana vertical com palma para frente apoiada na base pela mão esquerda.',
     pontoArticulacao: 'Espaço neutro à frente do peito.',
     movimento:
-      'Movimento direcional conjunto em duas fases: apoio inicial seguido de deslocamento para frente ou para si.',
+      'Movimento direcional conjunto em duas fases: apoio inicial seguido de avanço suave para frente.',
     expressaoNaoManual:
       'Olhar colaborativo; sobrancelhas arqueadas quando usado como pedido ("Pode me ajudar?").',
     contextoUso:
-      'Mostra aos estudantes a direcionalidade verbal da Libras: ver o movimento em 3D ajuda a entender que a trajetória indica quem ajuda quem.',
+      'Baseado no vídeo "Libras - Ajudar" do canal Incluir Tecnologia: mostra a direcionalidade verbal indicando quem oferece ou recebe ajuda.',
     distratores: ['Tudo bem?', 'Escola', 'Bom dia'],
-    videoApoio: BIBLIOTECA_INICIAL[2].videos[0],
+    videoApoio: {
+      id: 'nbWILiYKk5I',
+      titulo: 'Libras - Ajudar',
+      canal: 'Incluir Tecnologia',
+      url: 'https://www.youtube.com/watch?v=nbWILiYKk5I',
+      dicaAplicacao:
+        'Observe a mão direita aberta erguida com palma para frente apoiada na base pela mão esquerda.',
+    },
   },
 ];
 
