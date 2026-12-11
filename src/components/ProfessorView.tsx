@@ -1,24 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  BarChart3,
   Download,
   ExternalLink,
+  Flag,
   Lock,
   MonitorPlay,
   Pencil,
   Plus,
   Printer,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Trash2,
   Unlock,
+  Users,
   Video,
 } from 'lucide-react';
+import { LIBRAS_ALPHABET_ENTRIES } from '../data/alphabetData';
 import type {
   ActivityAccessConfig,
   LessonPlan,
   LibraryItem,
   ProjectionPayload,
+  QuizQuestion,
   SchoolStage,
+  SignPracticeItem,
+  StudentProgressRecord,
   TeacherProfile,
   YouTubeVideoRef,
 } from '../types/entresinais';
@@ -32,6 +41,10 @@ interface ProfessorViewProps {
   profConta: TeacherProfile;
   activityConfig: ActivityAccessConfig;
   draftFromLibrary: LibraryItem | null;
+  studentProgressList?: StudentProgressRecord[];
+  quizzes?: QuizQuestion[];
+  signItems?: SignPracticeItem[];
+  onRefreshStudentProgress?: () => Promise<void> | void;
   onClearDraft: () => void;
   onSavePlan: (plan: LessonPlan, isEdit: boolean) => Promise<boolean | void> | void;
   onTogglePlanAuthorization: (planId: string, liberada: boolean) => Promise<boolean | void> | void;
@@ -43,7 +56,7 @@ interface ProfessorViewProps {
   onNotify: (msg: string) => void;
 }
 
-type ProfTab = 'planos' | 'editor' | 'conta';
+type ProfTab = 'planos' | 'desempenho' | 'editor' | 'conta';
 
 export function ProfessorView({
   planos,
@@ -52,6 +65,10 @@ export function ProfessorView({
   profConta,
   activityConfig,
   draftFromLibrary,
+  studentProgressList = [],
+  quizzes = [],
+  signItems = [],
+  onRefreshStudentProgress,
   onClearDraft,
   onSavePlan,
   onTogglePlanAuthorization,
@@ -63,6 +80,7 @@ export function ProfessorView({
   onNotify,
 }: ProfessorViewProps) {
   const [activeTab, setActiveTab] = useState<ProfTab>('planos');
+  const [refreshingProgress, setRefreshingProgress] = useState(false);
   const [editingId, setEditingId] = useState('');
   const [titulo, setTitulo] = useState('');
   const [disciplina, setDisciplina] = useState('Português');
@@ -270,6 +288,150 @@ export function ProfessorView({
 
   const parsedCustomId = videoUrlCustom.trim() ? extractYouTubeId(videoUrlCustom) : null;
 
+  const analytics = useMemo(() => {
+    const allSignCatalog = new Map<string, SignPracticeItem>();
+    for (const s of signItems) allSignCatalog.set(s.id, s);
+    for (const entry of LIBRAS_ALPHABET_ENTRIES) allSignCatalog.set(entry.id, entry.item);
+
+    const quizCatalog = new Map<string, QuizQuestion>();
+    for (const q of quizzes) quizCatalog.set(q.id, q);
+
+    const resolveSignStageLabel = (rawEvent: string): { key: string; title: string; stageLabel: string } => {
+      const [itemId, etapaRaw] = rawEvent.split('|');
+      const found = allSignCatalog.get(itemId);
+      const baseTitle = found ? found.sinalNome : itemId;
+      const stageNum = etapaRaw && etapaRaw.startsWith('etapa-') ? Number(etapaRaw.replace('etapa-', '')) : 1;
+      const stepObj = found?.etapasMovimento?.[Math.max(0, stageNum - 1)];
+      const stageLabel = stepObj ? stepObj.labelCompleta : etapaRaw ? `Etapa ${stageNum}` : 'Geral';
+      return {
+        key: rawEvent,
+        title: baseTitle,
+        stageLabel,
+      };
+    };
+
+    interface SignDoubtRow {
+      key: string;
+      title: string;
+      stageLabel: string;
+      errors: number;
+      doubts: number;
+      hints: number;
+      studentUids: Set<string>;
+    }
+
+    const signMap = new Map<string, SignDoubtRow>();
+    const ensureSignRow = (key: string): SignDoubtRow => {
+      const existing = signMap.get(key);
+      if (existing) return existing;
+      const resolved = resolveSignStageLabel(key);
+      const row: SignDoubtRow = {
+        key,
+        title: resolved.title,
+        stageLabel: resolved.stageLabel,
+        errors: 0,
+        doubts: 0,
+        hints: 0,
+        studentUids: new Set(),
+      };
+      signMap.set(key, row);
+      return row;
+    };
+
+    interface QuizDoubtRow {
+      id: string;
+      title: string;
+      meta: string;
+      errors: number;
+      hints: number;
+      studentUids: Set<string>;
+    }
+
+    const quizMap = new Map<string, QuizDoubtRow>();
+    const ensureQuizRow = (id: string): QuizDoubtRow => {
+      const existing = quizMap.get(id);
+      if (existing) return existing;
+      const q = quizCatalog.get(id);
+      const row: QuizDoubtRow = {
+        id,
+        title: q ? q.pergunta : id,
+        meta: q ? `${q.disciplina} · ${q.etapa}` : 'Quiz',
+        errors: 0,
+        hints: 0,
+        studentUids: new Set(),
+      };
+      quizMap.set(id, row);
+      return row;
+    };
+
+    let totalSignCorrect = 0;
+    let totalSignWrong = 0;
+    let totalQuizCorrect = 0;
+    let totalQuizWrong = 0;
+    let totalDoubtMarks = 0;
+
+    for (const sp of studentProgressList) {
+      totalSignCorrect += sp.signCorrectIds.length;
+      totalSignWrong += sp.signWrongIds.length;
+      totalQuizCorrect += sp.quizCorrectIds.length;
+      totalQuizWrong += sp.quizWrongIds.length;
+      totalDoubtMarks += sp.signDoubtMarks.length;
+
+      for (const ev of sp.signErrorEvents) {
+        const row = ensureSignRow(ev);
+        row.errors += 1;
+        row.studentUids.add(sp.uid);
+      }
+      for (const mk of sp.signDoubtMarks) {
+        const row = ensureSignRow(mk);
+        row.doubts += 1;
+        row.studentUids.add(sp.uid);
+      }
+      for (const hintId of sp.signHintIds) {
+        const row = ensureSignRow(`${hintId}|etapa-1`);
+        row.hints += 1;
+        row.studentUids.add(sp.uid);
+      }
+      for (const qErrId of sp.quizErrorIds) {
+        const row = ensureQuizRow(qErrId);
+        row.errors += 1;
+        row.studentUids.add(sp.uid);
+      }
+      for (const qHintId of sp.quizHintIds) {
+        const row = ensureQuizRow(qHintId);
+        row.hints += 1;
+        row.studentUids.add(sp.uid);
+      }
+    }
+
+    const signRankings = Array.from(signMap.values())
+      .map((r) => ({ ...r, impactedCount: r.studentUids.size }))
+      .sort((a, b) => b.doubts * 2 + b.errors + b.hints - (a.doubts * 2 + a.errors + a.hints));
+
+    const quizRankings = Array.from(quizMap.values())
+      .map((r) => ({ ...r, impactedCount: r.studentUids.size }))
+      .sort((a, b) => b.errors * 2 + b.hints - (a.errors * 2 + a.hints));
+
+    const totalSignAnswers = totalSignCorrect + totalSignWrong;
+    const totalQuizAnswers = totalQuizCorrect + totalQuizWrong;
+
+    return {
+      totalStudents: studentProgressList.length,
+      totalSignCorrect,
+      totalSignAnswers,
+      signAccuracyPct:
+        totalSignAnswers > 0 ? Math.round((totalSignCorrect / totalSignAnswers) * 100) : null,
+      totalQuizCorrect,
+      totalQuizAnswers,
+      quizAccuracyPct:
+        totalQuizAnswers > 0 ? Math.round((totalQuizCorrect / totalQuizAnswers) * 100) : null,
+      totalDoubtMarks,
+      signRankings,
+      quizRankings,
+      resolveSignStageLabel,
+    };
+  }, [studentProgressList, signItems, quizzes]);
+
   return (
     <section aria-labelledby="titulo-professor" className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -425,6 +587,20 @@ export function ProfessorView({
           }`}
         >
           Meus Planos de Aula ({planos.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'desempenho'}
+          onClick={() => setActiveTab('desempenho')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            activeTab === 'desempenho'
+              ? 'bg-[var(--es-btn-blue)] text-white'
+              : 'border border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+          }`}
+        >
+          <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Desempenho e Dúvidas ({studentProgressList.length})</span>
         </button>
         <button
           type="button"
@@ -692,7 +868,275 @@ export function ProfessorView({
         </div>
       )}
 
-      {/* Aba 2: Editor de Plano */}
+      {/* Aba 2: Desempenho e Duvidas dos Estudantes */}
+      {activeTab === 'desempenho' && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-extrabold text-[var(--es-blue-dark)]">
+                Painel Formativo de Dúvidas e Histórico dos Estudantes
+              </h2>
+              <p className="text-xs sm:text-sm text-[var(--es-muted)]">
+                Identifique quais sinais, etapas do movimento e questões do quiz estão gerando mais
+                erros ou dúvidas para planejar revisões direcionadas em sala.
+              </p>
+            </div>
+            {onRefreshStudentProgress && (
+              <button
+                type="button"
+                disabled={refreshingProgress}
+                onClick={async () => {
+                  if (refreshingProgress) return;
+                  setRefreshingProgress(true);
+                  try {
+                    await onRefreshStudentProgress();
+                  } finally {
+                    setRefreshingProgress(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] disabled:opacity-60 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshingProgress ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{refreshingProgress ? 'Atualizando...' : 'Atualizar histórico'}</span>
+              </button>
+            )}
+          </div>
+
+          {/* KPIs */}
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4 space-y-1">
+              <p className="text-xs font-semibold text-[var(--es-muted)] flex items-center gap-1.5">
+                <Users className="h-3.5 w-3.5 text-[var(--es-blue)]" aria-hidden="true" />
+                <span>Estudantes com histórico</span>
+              </p>
+              <p className="text-2xl font-extrabold text-[var(--es-blue-dark)] tabular-nums">
+                {analytics.totalStudents}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4 space-y-1">
+              <p className="text-xs font-semibold text-[var(--es-muted)]">Acurácia nos Sinais 3D</p>
+              <p className="text-2xl font-extrabold text-[var(--es-green)] tabular-nums">
+                {analytics.signAccuracyPct !== null ? `${analytics.signAccuracyPct}%` : '—'}
+              </p>
+              <p className="text-[11px] text-[var(--es-muted)] tabular-nums">
+                {analytics.totalSignCorrect} acertos em {analytics.totalSignAnswers} respostas
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4 space-y-1">
+              <p className="text-xs font-semibold text-[var(--es-muted)]">Acurácia no Quiz</p>
+              <p className="text-2xl font-extrabold text-[var(--es-green)] tabular-nums">
+                {analytics.quizAccuracyPct !== null ? `${analytics.quizAccuracyPct}%` : '—'}
+              </p>
+              <p className="text-[11px] text-[var(--es-muted)] tabular-nums">
+                {analytics.totalQuizCorrect} acertos em {analytics.totalQuizAnswers} respostas
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4 space-y-1">
+              <p className="text-xs font-semibold text-[var(--es-muted)] flex items-center gap-1.5">
+                <Flag className="h-3.5 w-3.5 text-[var(--es-amber-text)]" aria-hidden="true" />
+                <span>Dúvidas sinalizadas</span>
+              </p>
+              <p className="text-2xl font-extrabold text-[var(--es-amber-text)] tabular-nums">
+                {analytics.totalDoubtMarks}
+              </p>
+              <p className="text-[11px] text-[var(--es-muted)]">
+                Marcações explícitas nos sinais ou alfabeto
+              </p>
+            </div>
+          </div>
+
+          {studentProgressList.length === 0 ? (
+            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-8 text-center space-y-2">
+              <BarChart3 className="h-8 w-8 mx-auto text-[var(--es-muted)]" aria-hidden="true" />
+              <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
+                Nenhum histórico discente registrado ainda
+              </h3>
+              <p className="text-xs sm:text-sm text-[var(--es-muted)] max-w-lg mx-auto">
+                Assim que os estudantes autorizados responderem aos desafios em 3D, ao alfabeto A–Z
+                ou ao quiz na conta deles, os dados aparecerão aqui automaticamente.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Rankings lado a lado */}
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                {/* Sinais / Etapas com mais duvidas */}
+                <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle
+                      className="h-4 w-4 text-[var(--es-amber-text)] shrink-0"
+                      aria-hidden="true"
+                    />
+                    <h3 className="text-base font-extrabold text-[var(--es-blue-dark)]">
+                      Sinais e Etapas com Mais Dúvidas
+                    </h3>
+                  </div>
+
+                  {analytics.signRankings.length === 0 ? (
+                    <p className="text-xs text-[var(--es-muted)]">
+                      Nenhum erro, dica ou dúvida registrada nos sinais até o momento.
+                    </p>
+                  ) : (
+                    <ul className="space-y-2.5">
+                      {analytics.signRankings.slice(0, 8).map((row) => (
+                        <li
+                          key={row.key}
+                          className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] p-3 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div>
+                            <p className="text-sm font-bold text-[var(--es-blue-dark)]">
+                              {row.title}
+                            </p>
+                            <p className="text-xs text-[var(--es-muted)]">{row.stageLabel}</p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold tabular-nums">
+                            {row.doubts > 0 && (
+                              <span className="rounded-md bg-[var(--es-amber-soft)] px-2 py-0.5 text-[var(--es-amber-text)]">
+                                {row.doubts} {row.doubts === 1 ? 'dúvida' : 'dúvidas'}
+                              </span>
+                            )}
+                            {row.errors > 0 && (
+                              <span className="rounded-md bg-[var(--es-danger-bg)] px-2 py-0.5 text-[var(--es-danger-text)]">
+                                {row.errors} {row.errors === 1 ? 'erro' : 'erros'}
+                              </span>
+                            )}
+                            {row.hints > 0 && (
+                              <span className="rounded-md bg-[var(--es-blue-soft)] px-2 py-0.5 text-[var(--es-blue-dark)]">
+                                {row.hints} {row.hints === 1 ? 'dica' : 'dicas'}
+                              </span>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                {/* Questoes do Quiz com mais duvidas */}
+                <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle
+                      className="h-4 w-4 text-[var(--es-blue)] shrink-0"
+                      aria-hidden="true"
+                    />
+                    <h3 className="text-base font-extrabold text-[var(--es-blue-dark)]">
+                      Questões do Quiz com Mais Dúvidas
+                    </h3>
+                  </div>
+
+                  {analytics.quizRankings.length === 0 ? (
+                    <p className="text-xs text-[var(--es-muted)]">
+                      Nenhum erro ou pedido de dica registrado no quiz até o momento.
+                    </p>
+                  ) : (
+                    <ul className="space-y-2.5">
+                      {analytics.quizRankings.slice(0, 8).map((row) => (
+                        <li
+                          key={row.id}
+                          className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] p-3 flex flex-wrap items-start justify-between gap-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-[var(--es-muted)]">
+                              {row.meta}
+                            </p>
+                            <p className="text-xs sm:text-sm font-bold text-[var(--es-text)] line-clamp-2">
+                              {row.title}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[11px] font-bold tabular-nums shrink-0">
+                            {row.errors > 0 && (
+                              <span className="rounded-md bg-[var(--es-danger-bg)] px-2 py-0.5 text-[var(--es-danger-text)]">
+                                {row.errors} {row.errors === 1 ? 'erro' : 'erros'}
+                              </span>
+                            )}
+                            {row.hints > 0 && (
+                              <span className="rounded-md bg-[var(--es-blue-soft)] px-2 py-0.5 text-[var(--es-blue-dark)]">
+                                {row.hints} {row.hints === 1 ? 'dica' : 'dicas'}
+                              </span>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+
+              {/* Historico individual */}
+              <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 space-y-3">
+                <h3 className="text-base font-extrabold text-[var(--es-blue-dark)]">
+                  Progresso Individual por Estudante
+                </h3>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[680px] text-left text-xs sm:text-sm border-collapse">
+                    <thead>
+                      <tr className="border-b border-[var(--es-border)] text-xs font-bold text-[var(--es-blue-dark)]">
+                        <th className="py-2.5 pr-4">Estudante</th>
+                        <th className="py-2.5 pr-4">Turma / Etapa</th>
+                        <th className="py-2.5 pr-4">Sinais 3D</th>
+                        <th className="py-2.5 pr-4">Alfabeto A–Z</th>
+                        <th className="py-2.5 pr-4">Quiz</th>
+                        <th className="py-2.5">Pontos de dúvida</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--es-border)]">
+                      {studentProgressList.map((sp) => {
+                        const signTotal = sp.signCorrectIds.length + sp.signWrongIds.length;
+                        const quizTotal = sp.quizCorrectIds.length + sp.quizWrongIds.length;
+                        const doubtLabels = Array.from(
+                          new Set([...sp.signDoubtMarks, ...sp.signErrorEvents])
+                        )
+                          .slice(0, 4)
+                          .map((ev) => {
+                            const resolved = analytics.resolveSignStageLabel(ev);
+                            return resolved.title;
+                          });
+
+                        return (
+                          <tr key={sp.uid}>
+                            <td className="py-3 pr-4 font-bold text-[var(--es-blue-dark)]">
+                              <div>{sp.displayName}</div>
+                              {sp.updatedAtIso && (
+                                <div className="text-[11px] font-normal text-[var(--es-muted)]">
+                                  Atualizado em{' '}
+                                  {new Date(sp.updatedAtIso).toLocaleDateString('pt-BR')}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 pr-4 text-xs text-[var(--es-muted)]">
+                              {sp.turmaNome || 'Sem turma'} · {sp.etapa}
+                            </td>
+                            <td className="py-3 pr-4 font-semibold tabular-nums">
+                              {sp.signCorrectIds.length} / {signTotal}
+                            </td>
+                            <td className="py-3 pr-4 font-semibold tabular-nums">
+                              {sp.alphabetPracticed.length} / 26
+                            </td>
+                            <td className="py-3 pr-4 font-semibold tabular-nums">
+                              {sp.quizCorrectIds.length} / {quizTotal}
+                            </td>
+                            <td className="py-3 text-xs text-[var(--es-text)]">
+                              {doubtLabels.length > 0 ? doubtLabels.join(', ') : 'Sem dúvidas marcadas'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Aba 3: Editor de Plano */}
       {activeTab === 'editor' && (
         <form
           onSubmit={handleSubmitPlan}

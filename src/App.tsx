@@ -55,6 +55,7 @@ import {
   DEFAULT_ACTIVITY_CONFIG,
   addCustomVideoToFirestore,
   addSchoolClassToFirestore,
+  createEmptyStudentProgress,
   createRoleAssignment,
   deleteCustomVideoFromFirestore,
   deleteLessonPlanFromFirestore,
@@ -64,12 +65,15 @@ import {
   fetchActivityAccessConfig,
   fetchCustomVideosMap,
   fetchLessonPlansForRole,
+  fetchOwnStudentProgress,
   fetchSchoolClasses,
   fetchSchoolInfo,
   listRoleAssignments,
+  listStudentProgressForTeacher,
   listUserAccounts,
   saveActivityAccessConfig,
   saveLessonPlanToFirestore,
+  saveOwnStudentProgress,
   saveSchoolInfo,
   seedExamplePlansAndConfig,
   subscribeToOwnUserAccount,
@@ -89,6 +93,7 @@ import type {
   SchoolClass,
   SchoolInfo,
   SchoolState,
+  StudentProgressRecord,
   TeacherProfile,
   UserAccount,
   UserRole,
@@ -201,6 +206,8 @@ export default function App() {
   const [escola, setEscola] = useState<SchoolState>(() => createInitialState().escola);
   const [userAccounts, setUserAccounts] = useState<UserAccount[]>([]);
   const [roleAssignments, setRoleAssignments] = useState<RoleAssignment[]>([]);
+  const [studentProgress, setStudentProgress] = useState<StudentProgressRecord | null>(null);
+  const [studentProgressList, setStudentProgressList] = useState<StudentProgressRecord[]>([]);
   const [quizIndex, setQuizIndex] = useState(0);
   const [profConta, setProfConta] = useState<TeacherProfile>(() => createInitialState().profConta);
 
@@ -225,6 +232,10 @@ export default function App() {
   const accountUnsubRef = useRef<(() => void) | null>(null);
   const workspaceRequestIdRef = useRef(0);
   const loadedWorkspaceKeyRef = useRef<string | null>(null);
+  const studentProgressRef = useRef<StudentProgressRecord | null>(null);
+  studentProgressRef.current = studentProgress;
+  const studentProgressExistsRef = useRef(false);
+  const progressWriteChainRef = useRef<Promise<void>>(Promise.resolve());
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -265,9 +276,12 @@ export default function App() {
   const loadAuthorizedWorkspace = useCallback(async (acc: UserAccount, forceReload = false) => {
     if (acc.status !== 'autorizado' || acc.role === 'pendente') {
       loadedWorkspaceKeyRef.current = null;
+      studentProgressExistsRef.current = false;
       setPlanos([]);
       setUserAccounts([]);
       setRoleAssignments([]);
+      setStudentProgress(null);
+      setStudentProgressList([]);
       return;
     }
 
@@ -290,13 +304,30 @@ export default function App() {
       setActivityConfig(loadedConfig);
       setCustomLibraryVideos(loadedVideos);
 
+      if (acc.role === 'estudante') {
+        const ownProg = await fetchOwnStudentProgress(acc);
+        if (reqId !== workspaceRequestIdRef.current) return;
+        studentProgressExistsRef.current = ownProg.exists;
+        studentProgressRef.current = ownProg.record;
+        setStudentProgress(ownProg.record);
+        setQuizIndex(ownProg.record.lastQuizIndex);
+      } else {
+        studentProgressExistsRef.current = false;
+        studentProgressRef.current = null;
+        setStudentProgress(null);
+      }
+
       if (acc.role === 'professor' || acc.role === 'gestor') {
-        const [schoolInfo, schoolClasses] = await Promise.all([
+        const [schoolInfo, schoolClasses, allProgress] = await Promise.all([
           fetchSchoolInfo(),
           fetchSchoolClasses(),
+          listStudentProgressForTeacher(),
         ]);
         if (reqId !== workspaceRequestIdRef.current) return;
         setEscola({ info: schoolInfo, turmas: schoolClasses });
+        setStudentProgressList(allProgress);
+      } else {
+        setStudentProgressList([]);
       }
 
       if (acc.role === 'gestor') {
@@ -326,10 +357,14 @@ export default function App() {
       if (!fbUser) {
         previousStatusRef.current = null;
         loadedWorkspaceKeyRef.current = null;
+        studentProgressExistsRef.current = false;
+        studentProgressRef.current = null;
         setAccount(null);
         setPlanos([]);
         setUserAccounts([]);
         setRoleAssignments([]);
+        setStudentProgress(null);
+        setStudentProgressList([]);
         setAuthReady(true);
         return;
       }
@@ -378,10 +413,14 @@ export default function App() {
         if (previousStatusRef.current !== null) {
           previousStatusRef.current = null;
           loadedWorkspaceKeyRef.current = null;
+          studentProgressExistsRef.current = false;
+          studentProgressRef.current = null;
           setAccount(null);
           setPlanos([]);
           setUserAccounts([]);
           setRoleAssignments([]);
+          setStudentProgress(null);
+          setStudentProgressList([]);
           setAccessDecisionNotice({
             type: 'deleted',
             title: 'Solicitação removida do histórico',
@@ -409,9 +448,13 @@ export default function App() {
           }
         } else if (nextAcc.status === 'recusado' || nextAcc.status === 'suspenso') {
           loadedWorkspaceKeyRef.current = null;
+          studentProgressExistsRef.current = false;
+          studentProgressRef.current = null;
           setPlanos([]);
           setUserAccounts([]);
           setRoleAssignments([]);
+          setStudentProgress(null);
+          setStudentProgressList([]);
         }
       }
     });
@@ -568,6 +611,8 @@ export default function App() {
   const handleSignOut = async () => {
     previousStatusRef.current = null;
     loadedWorkspaceKeyRef.current = null;
+    studentProgressExistsRef.current = false;
+    studentProgressRef.current = null;
     if (accountUnsubRef.current) {
       accountUnsubRef.current();
       accountUnsubRef.current = null;
@@ -579,6 +624,8 @@ export default function App() {
       setPlanos([]);
       setUserAccounts([]);
       setRoleAssignments([]);
+      setStudentProgress(null);
+      setStudentProgressList([]);
       setAuthError('');
       setSyncError('');
       setAccessDecisionNotice(null);
@@ -898,6 +945,205 @@ export default function App() {
       return false;
     }
   };
+
+  // --- Handlers de Progresso Salvo do Estudante & Painel Docente ---
+  const isPersistedStudent = Boolean(
+    account && effectiveRole === 'estudante' && account.status === 'autorizado' && !visitorMode
+  );
+
+  const commitStudentProgress = useCallback(
+    (mutator: (prev: StudentProgressRecord) => StudentProgressRecord | null) => {
+      if (
+        !account ||
+        account.role !== 'estudante' ||
+        account.status !== 'autorizado' ||
+        visitorModeRef.current
+      ) {
+        return;
+      }
+      const base = studentProgressRef.current || createEmptyStudentProgress(account);
+      const next = mutator(base);
+      if (!next) return;
+
+      studentProgressRef.current = next;
+      setStudentProgress(next);
+
+      const snapshotAccount = account;
+      progressWriteChainRef.current = progressWriteChainRef.current
+        .then(async () => {
+          const existsNow = studentProgressExistsRef.current;
+          const ok = await saveOwnStudentProgress(snapshotAccount, next, existsNow);
+          if (ok) {
+            studentProgressExistsRef.current = true;
+          }
+        })
+        .catch((err) => {
+          showToast(formatActionError(err));
+        });
+    },
+    [account, showToast]
+  );
+
+  const appendUnique = (arr: string[], value: string, maxLen: number): string[] => {
+    if (arr.includes(value)) return arr;
+    const next = [...arr, value];
+    return next.length > maxLen ? next.slice(next.length - maxLen) : next;
+  };
+
+  const handleRecordQuizAnswer = useCallback(
+    (quizId: string, isCorrect: boolean) => {
+      commitStudentProgress((prev) => ({
+        ...prev,
+        quizCorrectIds: isCorrect
+          ? appendUnique(prev.quizCorrectIds, quizId, 40)
+          : prev.quizCorrectIds.filter((id) => id !== quizId),
+        quizWrongIds: !isCorrect
+          ? appendUnique(prev.quizWrongIds, quizId, 40)
+          : prev.quizWrongIds.filter((id) => id !== quizId),
+        quizErrorIds: !isCorrect
+          ? [...prev.quizErrorIds, quizId].slice(-100)
+          : prev.quizErrorIds,
+      }));
+    },
+    [commitStudentProgress]
+  );
+
+  const handleRecordQuizHint = useCallback(
+    (quizId: string) => {
+      commitStudentProgress((prev) => {
+        if (prev.quizHintIds.includes(quizId)) return null;
+        return {
+          ...prev,
+          quizHintIds: appendUnique(prev.quizHintIds, quizId, 60),
+        };
+      });
+    },
+    [commitStudentProgress]
+  );
+
+  const handleChangeQuizIndex = useCallback(
+    (nextIndex: number) => {
+      const clamped = Math.max(0, Math.min(50, Math.trunc(nextIndex)));
+      setQuizIndex(clamped);
+      commitStudentProgress((prev) => {
+        if (prev.lastQuizIndex === clamped) return null;
+        return { ...prev, lastQuizIndex: clamped };
+      });
+    },
+    [commitStudentProgress]
+  );
+
+  const handleResetQuizSession = useCallback(() => {
+    commitStudentProgress((prev) => ({
+      ...prev,
+      lastQuizIndex: 0,
+      quizCorrectIds: [],
+      quizWrongIds: [],
+    }));
+  }, [commitStudentProgress]);
+
+  const handleRecordSignAnswer = useCallback(
+    (itemId: string, isCorrect: boolean, stageIdx: number) => {
+      const stageEvent = `${itemId}|etapa-${stageIdx + 1}`;
+      commitStudentProgress((prev) => ({
+        ...prev,
+        signCorrectIds: isCorrect
+          ? appendUnique(prev.signCorrectIds, itemId, 60)
+          : prev.signCorrectIds.filter((id) => id !== itemId),
+        signWrongIds: !isCorrect
+          ? appendUnique(prev.signWrongIds, itemId, 60)
+          : prev.signWrongIds.filter((id) => id !== itemId),
+        signErrorEvents: !isCorrect
+          ? [...prev.signErrorEvents, stageEvent].slice(-120)
+          : prev.signErrorEvents,
+      }));
+    },
+    [commitStudentProgress]
+  );
+
+  const handleRecordSignHint = useCallback(
+    (itemId: string) => {
+      commitStudentProgress((prev) => {
+        if (prev.signHintIds.includes(itemId)) return null;
+        return {
+          ...prev,
+          signHintIds: appendUnique(prev.signHintIds, itemId, 80),
+        };
+      });
+    },
+    [commitStudentProgress]
+  );
+
+  const handleMarkSignDoubt = useCallback(
+    (itemId: string, stageIdx: number) => {
+      const key = `${itemId}|etapa-${stageIdx + 1}`;
+      commitStudentProgress((prev) => {
+        if (prev.signDoubtMarks.includes(key)) return null;
+        return {
+          ...prev,
+          signDoubtMarks: appendUnique(prev.signDoubtMarks, key, 80),
+        };
+      });
+      showToast('Dúvida registrada para orientar as revisões do professor!');
+    },
+    [commitStudentProgress, showToast]
+  );
+
+  const handleChangeSignIndex = useCallback(
+    (nextIndex: number) => {
+      const clamped = Math.max(0, Math.min(50, Math.trunc(nextIndex)));
+      commitStudentProgress((prev) => {
+        if (prev.lastSignIndex === clamped) return null;
+        return { ...prev, lastSignIndex: clamped };
+      });
+    },
+    [commitStudentProgress]
+  );
+
+  const handleResetSignPractice = useCallback(() => {
+    commitStudentProgress((prev) => ({
+      ...prev,
+      lastSignIndex: 0,
+      signCorrectIds: [],
+      signWrongIds: [],
+    }));
+  }, [commitStudentProgress]);
+
+  const handlePracticeAlphabet = useCallback(
+    (letter: string) => {
+      commitStudentProgress((prev) => {
+        if (prev.alphabetPracticed.includes(letter)) return null;
+        return {
+          ...prev,
+          alphabetPracticed: appendUnique(prev.alphabetPracticed, letter, 30),
+        };
+      });
+    },
+    [commitStudentProgress]
+  );
+
+  const handleRecordAlphabetAttempt = useCallback(
+    (entryId: string, _letter: string, isCorrect: boolean) => {
+      if (isCorrect) return;
+      const ev = `${entryId}|etapa-1`;
+      commitStudentProgress((prev) => ({
+        ...prev,
+        signErrorEvents: [...prev.signErrorEvents, ev].slice(-120),
+      }));
+    },
+    [commitStudentProgress]
+  );
+
+  const handleRefreshStudentProgress = useCallback(async () => {
+    if (!account || (effectiveRole !== 'professor' && effectiveRole !== 'gestor')) return;
+    try {
+      const list = await listStudentProgressForTeacher();
+      setStudentProgressList(list);
+      showToast('Histórico dos estudantes atualizado!');
+    } catch (err) {
+      showToast(formatActionError(err));
+    }
+  }, [account, effectiveRole, showToast]);
 
   const allNavLinks: Array<{ id: ViewId; label: string }> = [
     { id: 'inicio', label: 'Início' },
@@ -1656,6 +1902,10 @@ export default function App() {
                 profConta={profConta}
                 activityConfig={activityConfig}
                 draftFromLibrary={draftFromLibrary}
+                studentProgressList={studentProgressList}
+                quizzes={QUIZZES}
+                signItems={SIGN_PRACTICE_ITEMS}
+                onRefreshStudentProgress={handleRefreshStudentProgress}
                 onClearDraft={() => setDraftFromLibrary(null)}
                 onSavePlan={handleSavePlan}
                 onTogglePlanAuthorization={handleTogglePlanAuthorization}
@@ -1681,8 +1931,20 @@ export default function App() {
               activityConfig={activityConfig}
               isTeacherPreview={effectiveRole === 'professor' || effectiveRole === 'gestor'}
               quizIndex={quizIndex}
-              onChangeQuizIndex={setQuizIndex}
+              onChangeQuizIndex={handleChangeQuizIndex}
               onProject={setProjectionPayload}
+              studentProgress={studentProgress}
+              isPersistedStudent={isPersistedStudent}
+              onRecordQuizAnswer={handleRecordQuizAnswer}
+              onRecordQuizHint={handleRecordQuizHint}
+              onResetQuizSession={handleResetQuizSession}
+              onRecordSignAnswer={handleRecordSignAnswer}
+              onRecordSignHint={handleRecordSignHint}
+              onMarkSignDoubt={handleMarkSignDoubt}
+              onChangeSignIndex={handleChangeSignIndex}
+              onResetSignPractice={handleResetSignPractice}
+              onPracticeAlphabet={handlePracticeAlphabet}
+              onRecordAlphabetAttempt={handleRecordAlphabetAttempt}
             />
           )}
 

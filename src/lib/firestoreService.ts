@@ -23,6 +23,7 @@ import type {
   SchoolClass,
   SchoolInfo,
   SchoolStage,
+  StudentProgressRecord,
   UserAccount,
   UserStage,
   YouTubeVideoRef,
@@ -720,5 +721,136 @@ export async function seedExamplePlansAndConfig(
     for (const turma of ESCOLA_INICIAL.turmas) {
       await addSchoolClassToFirestore(turma, ownerUid);
     }
+  }
+}
+
+function sanitizeStringList(raw: unknown, maxItems: number, maxLen: number): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (out.length >= maxItems) break;
+    const cleaned = clip(typeof entry === 'string' ? entry : String(entry ?? ''), maxLen);
+    if (cleaned) out.push(cleaned);
+  }
+  return out;
+}
+
+function sanitizeBoundedInt(value: unknown, maxVal: number): number {
+  const n = typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : 0;
+  return Math.max(0, Math.min(maxVal, n));
+}
+
+export function createEmptyStudentProgress(acc: UserAccount): StudentProgressRecord {
+  return {
+    uid: acc.uid,
+    displayName: clip(acc.displayName, 120, 'Estudante'),
+    turmaNome: clip(acc.turmaNome, 80),
+    etapa: sanitizeUserStage(acc.etapa),
+    lastSignIndex: 0,
+    lastQuizIndex: 0,
+    signCorrectIds: [],
+    signWrongIds: [],
+    signHintIds: [],
+    signErrorEvents: [],
+    signDoubtMarks: [],
+    quizCorrectIds: [],
+    quizWrongIds: [],
+    quizErrorIds: [],
+    quizHintIds: [],
+    alphabetPracticed: [],
+  };
+}
+
+function mapStudentProgressDoc(
+  id: string,
+  data: Record<string, unknown>
+): StudentProgressRecord {
+  const ts = data.updatedAt as { toDate?: () => Date } | undefined;
+  return {
+    uid: String(data.uid || id),
+    displayName: String(data.displayName || 'Estudante'),
+    turmaNome: String(data.turmaNome || ''),
+    etapa: sanitizeUserStage(typeof data.etapa === 'string' ? data.etapa : undefined),
+    lastSignIndex: sanitizeBoundedInt(data.lastSignIndex, 50),
+    lastQuizIndex: sanitizeBoundedInt(data.lastQuizIndex, 50),
+    signCorrectIds: sanitizeStringList(data.signCorrectIds, 60, 80),
+    signWrongIds: sanitizeStringList(data.signWrongIds, 60, 80),
+    signHintIds: sanitizeStringList(data.signHintIds, 80, 80),
+    signErrorEvents: sanitizeStringList(data.signErrorEvents, 120, 100),
+    signDoubtMarks: sanitizeStringList(data.signDoubtMarks, 80, 100),
+    quizCorrectIds: sanitizeStringList(data.quizCorrectIds, 40, 80),
+    quizWrongIds: sanitizeStringList(data.quizWrongIds, 40, 80),
+    quizErrorIds: sanitizeStringList(data.quizErrorIds, 100, 80),
+    quizHintIds: sanitizeStringList(data.quizHintIds, 60, 80),
+    alphabetPracticed: sanitizeStringList(data.alphabetPracticed, 30, 16),
+    updatedAtIso: ts && typeof ts.toDate === 'function' ? ts.toDate().toISOString() : undefined,
+  };
+}
+
+export async function fetchOwnStudentProgress(
+  acc: UserAccount
+): Promise<{ record: StudentProgressRecord; exists: boolean }> {
+  const path = `studentProgress/${acc.uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'studentProgress', acc.uid));
+    if (!snap.exists()) {
+      return { record: createEmptyStudentProgress(acc), exists: false };
+    }
+    return {
+      record: mapStudentProgressDoc(snap.id, snap.data() as Record<string, unknown>),
+      exists: true,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveOwnStudentProgress(
+  acc: UserAccount,
+  progress: StudentProgressRecord,
+  alreadyExists: boolean
+): Promise<boolean> {
+  const path = `studentProgress/${acc.uid}`;
+  const mutablePayload = {
+    displayName: clip(acc.displayName || progress.displayName, 120, 'Estudante'),
+    turmaNome: clip(acc.turmaNome || progress.turmaNome, 80),
+    etapa: sanitizeUserStage(acc.etapa || progress.etapa),
+    lastSignIndex: sanitizeBoundedInt(progress.lastSignIndex, 50),
+    lastQuizIndex: sanitizeBoundedInt(progress.lastQuizIndex, 50),
+    signCorrectIds: sanitizeStringList(progress.signCorrectIds, 60, 80),
+    signWrongIds: sanitizeStringList(progress.signWrongIds, 60, 80),
+    signHintIds: sanitizeStringList(progress.signHintIds, 80, 80),
+    signErrorEvents: sanitizeStringList(progress.signErrorEvents, 120, 100),
+    signDoubtMarks: sanitizeStringList(progress.signDoubtMarks, 80, 100),
+    quizCorrectIds: sanitizeStringList(progress.quizCorrectIds, 40, 80),
+    quizWrongIds: sanitizeStringList(progress.quizWrongIds, 40, 80),
+    quizErrorIds: sanitizeStringList(progress.quizErrorIds, 100, 80),
+    quizHintIds: sanitizeStringList(progress.quizHintIds, 60, 80),
+    alphabetPracticed: sanitizeStringList(progress.alphabetPracticed, 30, 16),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (alreadyExists) {
+      await updateDoc(doc(db, 'studentProgress', acc.uid), mutablePayload);
+    } else {
+      await setDoc(doc(db, 'studentProgress', acc.uid), {
+        uid: acc.uid,
+        ...mutablePayload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, alreadyExists ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function listStudentProgressForTeacher(): Promise<StudentProgressRecord[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'studentProgress'), limit(50)));
+    return snap.docs.map((d) => mapStudentProgressDoc(d.id, d.data() as Record<string, unknown>));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'studentProgress');
   }
 }

@@ -347,7 +347,7 @@ function solveIntraHandCollision(shape: HandShapePose, side: 'left' | 'right', s
           const fp = fPts[fi];
           const rF = g.radius * (fi === 1 ? 0.94 : fi === 2 ? 0.88 : 0.82);
           const isTipPair = ti === 3 && fi === 3;
-          const minDist = rT + rF - (isTipPair ? 0.0018 : 0.0004);
+          const minDist = rT + rF - (isTipPair ? 0.0028 : 0.0004);
           _dVec.subVectors(tp, fp);
           const distSq = _dVec.lengthSq();
           if (distSq < minDist * minDist && distSq > 1e-9) {
@@ -605,161 +605,165 @@ export function stepHandPhysics(
     resetHandPhysics(state, targetPose, signId);
   }
 
-  const dt = THREE.MathUtils.clamp(dtSec, 0.004, 0.036);
+  const totalDt = THREE.MathUtils.clamp(dtSec, 0.004, 0.12);
+  const subSteps = Math.max(1, Math.ceil(totalDt / 0.02));
+  const dt = totalDt / subSteps;
   const stiffness = 310;
   const damping = 32;
-
-  // 1. Integração mola-amortecedor dos punhos e suavização das orientações/dedos
-  _pBase.set(...targetPose.leftArm.wristPos);
-  _dVec.subVectors(_pBase, state.leftWrist);
-  state.leftVel.addScaledVector(_dVec, stiffness * dt);
-  state.leftVel.multiplyScalar(Math.max(0, 1 - damping * dt));
-  state.leftWrist.addScaledVector(state.leftVel, dt);
-
-  _pBase.set(...targetPose.rightArm.wristPos);
-  _dVec.subVectors(_pBase, state.rightWrist);
-  state.rightVel.addScaledVector(_dVec, stiffness * dt);
-  state.rightVel.multiplyScalar(Math.max(0, 1 - damping * dt));
-  state.rightWrist.addScaledVector(state.rightVel, dt);
-
   const rotAlpha = 1 - Math.exp(-26 * dt);
-  _qA.set(...targetPose.leftArm.handQuat).normalize();
-  state.leftQuat.slerp(_qA, rotAlpha).normalize();
-
-  _qB.set(...targetPose.rightArm.handQuat).normalize();
-  state.rightQuat.slerp(_qB, rotAlpha).normalize();
-
   const fingerAlpha = 1 - Math.exp(-30 * dt);
-  dampShape(state.leftShape, targetPose.leftArm.handShape, fingerAlpha);
-  dampShape(state.rightShape, targetPose.rightArm.handShape, fingerAlpha);
 
-  // 2. Autocolisão intra-manual (garante que dedos e polegar nunca atravessem a palma ou uns aos outros)
-  solveIntraHandCollision(state.leftShape, 'left', _localL);
-  solveIntraHandCollision(state.rightShape, 'right', _localR);
+  for (let step = 0; step < subSteps; step++) {
+    // 1. Integração mola-amortecedor dos punhos e suavização das orientações/dedos
+    _pBase.set(...targetPose.leftArm.wristPos);
+    _dVec.subVectors(_pBase, state.leftWrist);
+    state.leftVel.addScaledVector(_dVec, stiffness * dt);
+    state.leftVel.multiplyScalar(Math.max(0, 1 - damping * dt));
+    state.leftWrist.addScaledVector(state.leftVel, dt);
 
-  // Calcula cinemática local pós-resolução de dedos
-  computeLocalHandPoints(state.leftShape, 'left', _localL);
-  computeLocalHandPoints(state.rightShape, 'right', _localR);
+    _pBase.set(...targetPose.rightArm.wristPos);
+    _dVec.subVectors(_pBase, state.rightWrist);
+    state.rightVel.addScaledVector(_dVec, stiffness * dt);
+    state.rightVel.multiplyScalar(Math.max(0, 1 - damping * dt));
+    state.rightWrist.addScaledVector(state.rightVel, dt);
 
-  // Pesos adaptativos: mão mais lenta/apoiada serve de suporte mais firme para a outra
-  const speedL = state.leftVel.lengthSq();
-  const speedR = state.rightVel.lengthSq();
-  const wL = speedR > speedL + 0.02 ? 0.3 : speedL > speedR + 0.02 ? 0.7 : 0.5;
-  const wR = 1 - wL;
+    _qA.set(...targetPose.leftArm.handQuat).normalize();
+    state.leftQuat.slerp(_qA, rotAlpha).normalize();
 
-  // 3. Solver iterativo XPBD: mão <-> mão + mão <-> corpo/cabeça
-  for (let iter = 0; iter < 6; iter++) {
-    computeApproxElbow(SHOULDER_LEFT, state.leftWrist, 'left', _elbowL);
-    computeApproxElbow(SHOULDER_RIGHT, state.rightWrist, 'right', _elbowR);
+    _qB.set(...targetPose.rightArm.handQuat).normalize();
+    state.rightQuat.slerp(_qB, rotAlpha).normalize();
 
-    fillWorldColliders(state.leftWrist, state.leftQuat, _elbowL, _localL, _colL);
-    fillWorldColliders(state.rightWrist, state.rightQuat, _elbowR, _localR, _colR);
+    dampShape(state.leftShape, targetPose.leftArm.handShape, fingerAlpha);
+    dampShape(state.rightShape, targetPose.rightArm.handShape, fingerAlpha);
 
-    // A. Mão esquerda <-> Mão direita (todas as 15 esferas x 15 esferas)
-    const wristAxisX = state.rightWrist.x - state.leftWrist.x;
-    const wristAxisY = state.rightWrist.y - state.leftWrist.y;
-    const wristAxisZ = state.rightWrist.z - state.leftWrist.z;
-    const wristAxisLen = Math.hypot(wristAxisX, wristAxisY, wristAxisZ);
+    // 2. Autocolisão intra-manual (garante que dedos e polegar nunca atravessem a palma ou uns aos outros)
+    solveIntraHandCollision(state.leftShape, 'left', _localL);
+    solveIntraHandCollision(state.rightShape, 'right', _localR);
 
-    for (let i = 0; i < HAND_COLLIDER_COUNT; i++) {
-      const pL = _colL.pts[i];
-      const rL = _colL.radii[i];
-      for (let j = 0; j < HAND_COLLIDER_COUNT; j++) {
-        const pR = _colR.pts[j];
-        const rR = _colR.radii[j];
-        const minDist = rL + rR;
-        _norm.subVectors(pR, pL);
-        const dSq = _norm.lengthSq();
-        if (dSq < minDist * minDist) {
-          let dist = Math.sqrt(dSq);
-          if (dist < 1e-5) {
-            _norm.set(-1, 0.25, 0.2).normalize();
-            dist = 0;
-          } else {
-            _norm.divideScalar(dist);
-          }
-          // Se as pontas dos dedos já tiverem cruzado além do centro, empurra na direção dos punhos
-          if (wristAxisLen > 1e-4) {
-            const dotW =
-              (_norm.x * wristAxisX + _norm.y * wristAxisY + _norm.z * wristAxisZ) / wristAxisLen;
-            if (dotW < -0.15) {
-              _norm.set(
-                wristAxisX / wristAxisLen,
-                wristAxisY / wristAxisLen,
-                wristAxisZ / wristAxisLen
-              );
+    // Calcula cinemática local pós-resolução de dedos
+    computeLocalHandPoints(state.leftShape, 'left', _localL);
+    computeLocalHandPoints(state.rightShape, 'right', _localR);
+
+    // Pesos adaptativos: mão mais lenta/apoiada serve de suporte mais firme para a outra
+    const speedL = state.leftVel.lengthSq();
+    const speedR = state.rightVel.lengthSq();
+    const wL = speedR > speedL + 0.02 ? 0.3 : speedL > speedR + 0.02 ? 0.7 : 0.5;
+    const wR = 1 - wL;
+
+    // 3. Solver iterativo XPBD: mão <-> mão + mão <-> corpo/cabeça
+    for (let iter = 0; iter < 6; iter++) {
+      computeApproxElbow(SHOULDER_LEFT, state.leftWrist, 'left', _elbowL);
+      computeApproxElbow(SHOULDER_RIGHT, state.rightWrist, 'right', _elbowR);
+
+      fillWorldColliders(state.leftWrist, state.leftQuat, _elbowL, _localL, _colL);
+      fillWorldColliders(state.rightWrist, state.rightQuat, _elbowR, _localR, _colR);
+
+      // A. Mão esquerda <-> Mão direita (todas as 15 esferas x 15 esferas)
+      const wristAxisX = state.rightWrist.x - state.leftWrist.x;
+      const wristAxisY = state.rightWrist.y - state.leftWrist.y;
+      const wristAxisZ = state.rightWrist.z - state.leftWrist.z;
+      const wristAxisLen = Math.hypot(wristAxisX, wristAxisY, wristAxisZ);
+
+      for (let i = 0; i < HAND_COLLIDER_COUNT; i++) {
+        const pL = _colL.pts[i];
+        const rL = _colL.radii[i];
+        for (let j = 0; j < HAND_COLLIDER_COUNT; j++) {
+          const pR = _colR.pts[j];
+          const rR = _colR.radii[j];
+          const minDist = rL + rR;
+          _norm.subVectors(pR, pL);
+          const dSq = _norm.lengthSq();
+          if (dSq < minDist * minDist) {
+            let dist = Math.sqrt(dSq);
+            if (dist < 1e-5) {
+              _norm.set(-1, 0.25, 0.2).normalize();
+              dist = 0;
+            } else {
+              _norm.divideScalar(dist);
             }
+            // Se as pontas dos dedos já tiverem cruzado além do centro, empurra na direção dos punhos
+            if (wristAxisLen > 1e-4) {
+              const dotW =
+                (_norm.x * wristAxisX + _norm.y * wristAxisY + _norm.z * wristAxisZ) / wristAxisLen;
+              if (dotW < -0.15) {
+                _norm.set(
+                  wristAxisX / wristAxisLen,
+                  wristAxisY / wristAxisLen,
+                  wristAxisZ / wristAxisLen
+                );
+              }
+            }
+            const pen = minDist - dist;
+            state.leftWrist.addScaledVector(_norm, -pen * wL);
+            state.rightWrist.addScaledVector(_norm, pen * wR);
+            // Atualiza pontos instantaneamente na iteração para convergência rápida
+            pL.addScaledVector(_norm, -pen * wL);
+            pR.addScaledVector(_norm, pen * wR);
           }
-          const pen = minDist - dist;
-          state.leftWrist.addScaledVector(_norm, -pen * wL);
-          state.rightWrist.addScaledVector(_norm, pen * wR);
-          // Atualiza pontos instantaneamente na iteração para convergência rápida
-          pL.addScaledVector(_norm, -pen * wL);
-          pR.addScaledVector(_norm, pen * wR);
         }
       }
+
+      // B. Antebraço distal oposto <-> Palma/punho (ex: Ajudar ou cruzamento de Bom Dia)
+      _foreMidL.lerpVectors(_elbowL, state.leftWrist, 0.72);
+      _foreMidR.lerpVectors(_elbowR, state.rightWrist, 0.72);
+      for (let i = 0; i < 5; i++) {
+        // Mão direita vs antebraço esquerdo
+        const pR = _colR.pts[i];
+        const minDR = _colR.radii[i] + 0.025;
+        _norm.subVectors(pR, _foreMidL);
+        const dSqR = _norm.lengthSq();
+        if (dSqR < minDR * minDR && dSqR > 1e-8) {
+          const d = Math.sqrt(dSqR);
+          _norm.divideScalar(d);
+          const pen = minDR - d;
+          state.rightWrist.addScaledVector(_norm, pen * 0.65);
+          state.leftWrist.addScaledVector(_norm, -pen * 0.35);
+        }
+
+        // Mão esquerda vs antebraço direito
+        const pL = _colL.pts[i];
+        const minDL = _colL.radii[i] + 0.025;
+        _norm.subVectors(pL, _foreMidR);
+        const dSqL = _norm.lengthSq();
+        if (dSqL < minDL * minDL && dSqL > 1e-8) {
+          const d = Math.sqrt(dSqL);
+          _norm.divideScalar(d);
+          const pen = minDL - d;
+          state.leftWrist.addScaledVector(_norm, pen * 0.65);
+          state.rightWrist.addScaledVector(_norm, -pen * 0.35);
+        }
+      }
+
+      // C. Mãos <-> Corpo e Cabeça (tronco, pescoço, mandíbula e crânio)
+      const resolveBodyForHand = (cols: WorldColliderSet, wrist: THREE.Vector3) => {
+        for (let i = 0; i < HAND_COLLIDER_COUNT; i++) {
+          const p = cols.pts[i];
+          const r = cols.radii[i];
+          // Tronco superior
+          pushAgainstEllipsoid(p, r, 0, 1.13, 0, 0.162, 0.175, 0.100, wrist);
+          // Tronco inferior
+          pushAgainstEllipsoid(p, r, 0, 0.87, 0, 0.152, 0.115, 0.098, wrist);
+          // Pescoço
+          pushAgainstCapsule(p, r, 0, 1.31, 0.006, 0, 1.44, 0.008, 0.052, wrist);
+          // Mandíbula / queixo
+          pushAgainstEllipsoid(p, r, 0, 1.485, 0.018, 0.058, 0.048, 0.056, wrist);
+          // Crânio / testa
+          pushAgainstEllipsoid(p, r, 0, 1.557, 0.01, 0.104, 0.122, 0.106, wrist);
+        }
+      };
+
+      resolveBodyForHand(_colL, state.leftWrist);
+      resolveBodyForHand(_colR, state.rightWrist);
+
+      // D. Mantém alcance físico possível dos braços
+      clampWristReach(SHOULDER_LEFT, state.leftWrist);
+      clampWristReach(SHOULDER_RIGHT, state.rightWrist);
     }
 
-    // B. Antebraço distal oposto <-> Palma/punho (ex: Ajudar ou cruzamento de Bom Dia)
-    _foreMidL.lerpVectors(_elbowL, state.leftWrist, 0.72);
-    _foreMidR.lerpVectors(_elbowR, state.rightWrist, 0.72);
-    for (let i = 0; i < 5; i++) {
-      // Mão direita vs antebraço esquerdo
-      const pR = _colR.pts[i];
-      const minDR = _colR.radii[i] + 0.025;
-      _norm.subVectors(pR, _foreMidL);
-      const dSqR = _norm.lengthSq();
-      if (dSqR < minDR * minDR && dSqR > 1e-8) {
-        const d = Math.sqrt(dSqR);
-        _norm.divideScalar(d);
-        const pen = minDR - d;
-        state.rightWrist.addScaledVector(_norm, pen * 0.65);
-        state.leftWrist.addScaledVector(_norm, -pen * 0.35);
-      }
-
-      // Mão esquerda vs antebraço direito
-      const pL = _colL.pts[i];
-      const minDL = _colL.radii[i] + 0.025;
-      _norm.subVectors(pL, _foreMidR);
-      const dSqL = _norm.lengthSq();
-      if (dSqL < minDL * minDL && dSqL > 1e-8) {
-        const d = Math.sqrt(dSqL);
-        _norm.divideScalar(d);
-        const pen = minDL - d;
-        state.leftWrist.addScaledVector(_norm, pen * 0.65);
-        state.rightWrist.addScaledVector(_norm, -pen * 0.35);
-      }
-    }
-
-    // C. Mãos <-> Corpo e Cabeça (tronco, pescoço, mandíbula e crânio)
-    const resolveBodyForHand = (cols: WorldColliderSet, wrist: THREE.Vector3) => {
-      for (let i = 0; i < HAND_COLLIDER_COUNT; i++) {
-        const p = cols.pts[i];
-        const r = cols.radii[i];
-        // Tronco superior
-        pushAgainstEllipsoid(p, r, 0, 1.13, 0, 0.162, 0.175, 0.100, wrist);
-        // Tronco inferior
-        pushAgainstEllipsoid(p, r, 0, 0.87, 0, 0.152, 0.115, 0.098, wrist);
-        // Pescoço
-        pushAgainstCapsule(p, r, 0, 1.31, 0.006, 0, 1.44, 0.008, 0.052, wrist);
-        // Mandíbula / queixo
-        pushAgainstEllipsoid(p, r, 0, 1.485, 0.018, 0.058, 0.048, 0.056, wrist);
-        // Crânio / testa
-        pushAgainstEllipsoid(p, r, 0, 1.557, 0.01, 0.104, 0.122, 0.106, wrist);
-      }
-    };
-
-    resolveBodyForHand(_colL, state.leftWrist);
-    resolveBodyForHand(_colR, state.rightWrist);
-
-    // D. Mantém alcance físico possível dos braços
-    clampWristReach(SHOULDER_LEFT, state.leftWrist);
-    clampWristReach(SHOULDER_RIGHT, state.rightWrist);
+    // Amortecimento de velocidade após projeção para evitar vibração em contato contínuo
+    state.leftVel.multiplyScalar(0.86);
+    state.rightVel.multiplyScalar(0.86);
   }
-
-  // Amortecimento de velocidade após projeção para evitar vibração em contato contínuo
-  state.leftVel.multiplyScalar(0.86);
-  state.rightVel.multiplyScalar(0.86);
 
   // Atualiza saída pré-alocada (zero garbage)
   const out = state.outputPose;

@@ -162,6 +162,26 @@ export interface ProjectionPayload {
   videos: YouTubeVideoRef[];
 }
 
+export interface StudentProgressRecord {
+  uid: string;
+  displayName: string;
+  turmaNome: string;
+  etapa: UserStage;
+  lastSignIndex: number;
+  lastQuizIndex: number;
+  signCorrectIds: string[];
+  signWrongIds: string[];
+  signHintIds: string[];
+  signErrorEvents: string[];
+  signDoubtMarks: string[];
+  quizCorrectIds: string[];
+  quizWrongIds: string[];
+  quizErrorIds: string[];
+  quizHintIds: string[];
+  alphabetPracticed: string[];
+  updatedAtIso?: string;
+}
+
 export interface AppState {
   role: UserRole;
   profConta: TeacherProfile;

@@ -203,6 +203,39 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidStudentProgress(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'turmaNome', 'etapa', 'lastSignIndex', 'lastQuizIndex',
+          'signCorrectIds', 'signWrongIds', 'signHintIds', 'signErrorEvents', 'signDoubtMarks',
+          'quizCorrectIds', 'quizWrongIds', 'quizErrorIds', 'quizHintIds', 'alphabetPracticed',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'turmaNome', 'etapa', 'lastSignIndex', 'lastQuizIndex',
+          'signCorrectIds', 'signWrongIds', 'signHintIds', 'signErrorEvents', 'signDoubtMarks',
+          'quizCorrectIds', 'quizWrongIds', 'quizErrorIds', 'quizHintIds', 'alphabetPracticed',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.turmaNome is string && data.turmaNome.size() <= 80 &&
+        isValidUserStage(data.etapa) &&
+        data.lastSignIndex is int && data.lastSignIndex >= 0 && data.lastSignIndex <= 50 &&
+        data.lastQuizIndex is int && data.lastQuizIndex >= 0 && data.lastQuizIndex <= 50 &&
+        data.signCorrectIds is list && data.signCorrectIds.size() <= 60 &&
+        data.signWrongIds is list && data.signWrongIds.size() <= 60 &&
+        data.signHintIds is list && data.signHintIds.size() <= 80 &&
+        data.signErrorEvents is list && data.signErrorEvents.size() <= 120 &&
+        data.signDoubtMarks is list && data.signDoubtMarks.size() <= 80 &&
+        data.quizCorrectIds is list && data.quizCorrectIds.size() <= 40 &&
+        data.quizWrongIds is list && data.quizWrongIds.size() <= 40 &&
+        data.quizErrorIds is list && data.quizErrorIds.size() <= 100 &&
+        data.quizHintIds is list && data.quizHintIds.size() <= 60 &&
+        data.alphabetPracticed is list && data.alphabetPracticed.size() <= 30 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function matchesValidRoleAssignment(data) {
       return 'assignmentId' in data &&
         isValidId(data.assignmentId) &&
@@ -385,6 +418,36 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if isValidId(videoDocId) && isProfessorOrGestor();
+    }
+
+    // 8. Student Progress & Teacher Doubt Analytics
+    match /studentProgress/{studentId} {
+      allow get: if isValidId(studentId) && (isOwner(studentId) || isProfessorOrGestor());
+      allow list: if isProfessorOrGestor();
+
+      allow create: if isValidId(studentId) &&
+        isOwner(studentId) &&
+        isAuthorizedEstudante() &&
+        isValidStudentProgress(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(studentId) &&
+        isOwner(studentId) &&
+        isAuthorizedEstudante() &&
+        isValidStudentProgress(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'turmaNome', 'etapa', 'lastSignIndex', 'lastQuizIndex',
+          'signCorrectIds', 'signWrongIds', 'signHintIds', 'signErrorEvents', 'signDoubtMarks',
+          'quizCorrectIds', 'quizWrongIds', 'quizErrorIds', 'quizHintIds', 'alphabetPracticed',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(studentId) && isGestor();
     }
   }
 }

@@ -444,9 +444,9 @@ export function VisitorPreviewView({ onRequestLogin }: VisitorPreviewViewProps) 
               </div>
               <p className="text-xs sm:text-sm text-[var(--es-muted)] leading-relaxed">
                 No ambiente completo, os estudantes têm acesso a <strong>9 questões</strong>{' '}
-                contextualizadas com videoaulas por disciplina e a <strong>6 desafios visuais</strong>{' '}
-                de identificação de sinais — liberados somente quando o professor autoriza a
-                atividade.
+                contextualizadas com videoaulas por disciplina, <strong>9 desafios visuais</strong>{' '}
+                de sinais escolares e ao <strong>alfabeto manual (A–Z)</strong> interativo em 3D/2D
+                — liberados somente quando o professor autoriza a atividade.
               </p>
               <button
                 type="button"

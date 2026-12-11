@@ -98,4 +98,19 @@ export const DIRTY_DOZEN_CASES = [
     payload: { titulo: 'Teste', createdAt: '2020-01-01T00:00:00Z' },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    name: '13. Student reading or listing another student progress',
+    collection: 'studentProgress/otherStudentUid',
+    operation: 'get',
+    auth: { uid: 'studentUid', email: 'aluno@escola.edu.br', email_verified: true },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '14. Student spoofing another uid on studentProgress write',
+    collection: 'studentProgress/otherStudentUid',
+    operation: 'create',
+    auth: { uid: 'studentUid', email: 'aluno@escola.edu.br', email_verified: true },
+    payload: { uid: 'otherStudentUid', lastSignIndex: 0 },
+    expected: 'PERMISSION_DENIED',
+  },
 ] as const;

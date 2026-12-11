@@ -89,8 +89,7 @@ function buildFingerChain(
   const mcpPivot = new THREE.Group();
   mcpPivot.position.set(baseX, baseY, 0.002);
 
-  const knuckle = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.05, 10, 10), skinMat);
-  knuckle.castShadow = true;
+  const knuckle = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.05, 10, 8), skinMat);
   mcpPivot.add(knuckle);
 
   const seg1 = new THREE.Mesh(
@@ -510,14 +509,14 @@ export function createInterpreterRig(): InterpreterRig {
   headGroup.position.set(0, 1.435, 0.01);
   root.add(headGroup);
 
-  const cranium = new THREE.Mesh(track(new THREE.SphereGeometry(0.118, 56, 40)), skinMat);
+  const cranium = new THREE.Mesh(track(new THREE.SphereGeometry(0.118, 32, 24)), skinMat);
   cranium.scale.set(0.89, 1.07, 0.92);
   cranium.position.set(0, 0.122, 0);
   cranium.castShadow = true;
   cranium.receiveShadow = true;
   headGroup.add(cranium);
 
-  const jaw = new THREE.Mesh(track(new THREE.SphereGeometry(0.062, 48, 32)), skinMat);
+  const jaw = new THREE.Mesh(track(new THREE.SphereGeometry(0.062, 24, 18)), skinMat);
   jaw.scale.set(0.98, 0.8, 0.94);
   jaw.position.set(0, 0.05, 0.008);
   jaw.castShadow = true;

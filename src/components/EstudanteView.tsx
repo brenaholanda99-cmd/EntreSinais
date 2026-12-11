@@ -16,6 +16,7 @@ import type {
   ProjectionPayload,
   QuizQuestion,
   SignPracticeItem,
+  StudentProgressRecord,
   YouTubeVideoRef,
 } from '../types/entresinais';
 import { buildYouTubeWatchUrl, extractYouTubeId } from '../utils/youtube';
@@ -38,6 +39,18 @@ interface EstudanteViewProps {
   quizIndex: number;
   onChangeQuizIndex: (index: number) => void;
   onProject: (payload: ProjectionPayload) => void;
+  studentProgress?: StudentProgressRecord | null;
+  isPersistedStudent?: boolean;
+  onRecordQuizAnswer?: (quizId: string, isCorrect: boolean) => void;
+  onRecordQuizHint?: (quizId: string) => void;
+  onResetQuizSession?: () => void;
+  onRecordSignAnswer?: (itemId: string, isCorrect: boolean, stageIdx: number) => void;
+  onRecordSignHint?: (itemId: string) => void;
+  onMarkSignDoubt?: (itemId: string, stageIdx: number) => void;
+  onChangeSignIndex?: (index: number) => void;
+  onResetSignPractice?: () => void;
+  onPracticeAlphabet?: (letter: string) => void;
+  onRecordAlphabetAttempt?: (entryId: string, letter: string, isCorrect: boolean) => void;
 }
 
 type QuizScope = 'atribuidas' | 'todas';
@@ -53,14 +66,36 @@ export function EstudanteView({
   quizIndex,
   onChangeQuizIndex,
   onProject,
+  studentProgress,
+  isPersistedStudent = false,
+  onRecordQuizAnswer,
+  onRecordQuizHint,
+  onResetQuizSession,
+  onRecordSignAnswer,
+  onRecordSignHint,
+  onMarkSignDoubt,
+  onChangeSignIndex,
+  onResetSignPractice,
+  onPracticeAlphabet,
+  onRecordAlphabetAttempt,
 }: EstudanteViewProps) {
   const [etapaFiltro, setEtapaFiltro] = useState('');
   const [quizScope, setQuizScope] = useState<QuizScope>('atribuidas');
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
   const [showQuizHint, setShowQuizHint] = useState(false);
   const [showQuizVideo, setShowQuizVideo] = useState(false);
-  const [quizSessionResults, setQuizSessionResults] = useState<Record<string, boolean>>({});
+  const [localQuizResults, setLocalQuizResults] = useState<Record<string, boolean>>({});
   const [openActivityVideoId, setOpenActivityVideoId] = useState<string | null>(null);
+
+  const quizSessionResults = useMemo(() => {
+    if (isPersistedStudent && studentProgress) {
+      const map: Record<string, boolean> = {};
+      for (const id of studentProgress.quizWrongIds) map[id] = false;
+      for (const id of studentProgress.quizCorrectIds) map[id] = true;
+      return map;
+    }
+    return localQuizResults;
+  }, [isPersistedStudent, studentProgress, localQuizResults]);
 
   const releasedPlans = useMemo(
     () => planos.filter((p) => p.liberadaParaAlunos),
@@ -152,12 +187,26 @@ export function EstudanteView({
   };
 
   const handleSelectQuizOption = (idx: number) => {
-    if (!currentQuiz || selectedAnswer !== null) return;
+    if (!currentQuiz) return;
+    const alreadySaved = quizSessionResults[currentQuiz.id] !== undefined;
+    if (selectedAnswer !== null || alreadySaved) return;
+    const isRight = idx === currentQuiz.correta;
     setSelectedAnswer(idx);
-    setQuizSessionResults((prev) => ({
-      ...prev,
-      [currentQuiz.id]: idx === currentQuiz.correta,
-    }));
+    if (!isPersistedStudent) {
+      setLocalQuizResults((prev) => ({
+        ...prev,
+        [currentQuiz.id]: isRight,
+      }));
+    }
+    onRecordQuizAnswer?.(currentQuiz.id, isRight);
+  };
+
+  const handleToggleQuizHint = () => {
+    const nextShow = !showQuizHint;
+    setShowQuizHint(nextShow);
+    if (nextShow && currentQuiz) {
+      onRecordQuizHint?.(currentQuiz.id);
+    }
   };
 
   const handleNextQuestion = () => {
@@ -173,7 +222,10 @@ export function EstudanteView({
     setSelectedAnswer(null);
     setShowQuizHint(false);
     setShowQuizVideo(false);
-    setQuizSessionResults({});
+    if (!isPersistedStudent) {
+      setLocalQuizResults({});
+    }
+    onResetQuizSession?.();
     onChangeQuizIndex(0);
   };
 
@@ -217,10 +269,20 @@ export function EstudanteView({
         </div>
       </div>
 
-      <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-green-soft)] p-4 text-sm text-[var(--es-text)]">
-        <strong className="text-[var(--es-green)]">Privacidade e acolhimento:</strong> Seus
-        acertos e reflexões são exibidos apenas para você como apoio à aprendizagem. Não há rankings
-        públicos nem coleta de dados pessoais.
+      <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-green-soft)] p-4 text-sm text-[var(--es-text)] space-y-1.5">
+        <p>
+          <strong className="text-[var(--es-green)]">Histórico contínuo e apoio docente:</strong> Seus
+          acertos nos desafios, no quiz e no alfabeto em Libras ficam salvos na sua conta para que
+          você retome de onde parou ao recarregar a página. Não há rankings públicos entre alunos;
+          suas dúvidas registradas ajudam o professor a saber quais sinais revisar em sala.
+        </p>
+        {isPersistedStudent && studentProgress && (
+          <p className="text-xs font-bold text-[var(--es-blue-dark)] tabular-nums">
+            Resumo salvo: {studentProgress.signCorrectIds.length} acertos nos sinais ·{' '}
+            {studentProgress.alphabetPracticed.length}/26 letras do alfabeto ·{' '}
+            {studentProgress.quizCorrectIds.length} acertos no quiz
+          </p>
+        )}
       </div>
 
       {isTeacherPreview && (
@@ -449,7 +511,7 @@ export function EstudanteView({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowQuizHint((h) => !h)}
+                  onClick={handleToggleQuizHint}
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:underline cursor-pointer"
                 >
                   <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
@@ -473,56 +535,75 @@ export function EstudanteView({
                 </div>
               )}
 
-              <div className="space-y-2.5">
-                {currentQuiz.opcoes.map((opcao, idx) => {
-                  const isAnswered = selectedAnswer !== null;
-                  const isCorrect = idx === currentQuiz.correta;
-                  const isChosen = idx === selectedAnswer;
+              {(() => {
+                const savedQuizResult = quizSessionResults[currentQuiz.id];
+                const isAnswered = selectedAnswer !== null || savedQuizResult !== undefined;
+                const isSavedCorrect =
+                  selectedAnswer !== null
+                    ? selectedAnswer === currentQuiz.correta
+                    : savedQuizResult === true;
 
-                  let stateClasses =
-                    'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:border-[var(--es-blue)] hover:bg-[var(--es-blue-soft)]';
-                  if (isAnswered) {
-                    if (isCorrect) {
-                      stateClasses =
-                        'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-green)]';
-                    } else if (isChosen) {
-                      stateClasses =
-                        'border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] text-[var(--es-danger-text)]';
-                    } else {
-                      stateClasses = 'border-[var(--es-border)] bg-[var(--es-bg)] opacity-70';
-                    }
-                  }
+                return (
+                  <>
+                    {savedQuizResult !== undefined && selectedAnswer === null && (
+                      <div className="rounded-lg border border-[var(--es-border)] bg-[var(--es-blue-soft)] px-3 py-2 text-xs font-semibold text-[var(--es-blue-dark)]">
+                        Questão já respondida nesta série:{' '}
+                        {savedQuizResult ? 'acerto salvo' : 'marcada para revisão'}.
+                      </div>
+                    )}
 
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      disabled={isAnswered}
-                      onClick={() => handleSelectQuizOption(idx)}
-                      className={`flex w-full items-start justify-between gap-3 rounded-lg border-2 px-4 py-3 text-left text-sm font-semibold transition-colors cursor-pointer disabled:cursor-default ${stateClasses}`}
-                    >
-                      <span>{opcao}</span>
-                      {isAnswered && isCorrect && (
-                        <CheckCircle2 className="h-5 w-5 shrink-0" aria-label="Resposta correta" />
-                      )}
-                      {isAnswered && isChosen && !isCorrect && (
-                        <XCircle className="h-5 w-5 shrink-0" aria-label="Resposta incorreta" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+                    <div className="space-y-2.5">
+                      {currentQuiz.opcoes.map((opcao, idx) => {
+                        const isCorrect = idx === currentQuiz.correta;
+                        const isChosen = idx === selectedAnswer;
 
-              {selectedAnswer !== null && (
-                <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-green-soft)] p-4 text-sm text-[var(--es-text)] space-y-2">
-                  <p className="font-extrabold text-[var(--es-green)]">
-                    {selectedAnswer === currentQuiz.correta
-                      ? 'Correto — excelente leitura da videoaula!'
-                      : 'Vamos revisar juntos com base no vídeo:'}
-                  </p>
-                  <p className="leading-relaxed">{currentQuiz.explicacao}</p>
-                </div>
-              )}
+                        let stateClasses =
+                          'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:border-[var(--es-blue)] hover:bg-[var(--es-blue-soft)]';
+                        if (isAnswered) {
+                          if (isCorrect) {
+                            stateClasses =
+                              'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-green)]';
+                          } else if (isChosen) {
+                            stateClasses =
+                              'border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] text-[var(--es-danger-text)]';
+                          } else {
+                            stateClasses = 'border-[var(--es-border)] bg-[var(--es-bg)] opacity-70';
+                          }
+                        }
+
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            disabled={isAnswered}
+                            onClick={() => handleSelectQuizOption(idx)}
+                            className={`flex w-full items-start justify-between gap-3 rounded-lg border-2 px-4 py-3 text-left text-sm font-semibold transition-colors cursor-pointer disabled:cursor-default ${stateClasses}`}
+                          >
+                            <span>{opcao}</span>
+                            {isAnswered && isCorrect && (
+                              <CheckCircle2 className="h-5 w-5 shrink-0" aria-label="Resposta correta" />
+                            )}
+                            {isAnswered && isChosen && !isCorrect && (
+                              <XCircle className="h-5 w-5 shrink-0" aria-label="Resposta incorreta" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {isAnswered && (
+                      <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-green-soft)] p-4 text-sm text-[var(--es-text)] space-y-2">
+                        <p className="font-extrabold text-[var(--es-green)]">
+                          {isSavedCorrect
+                            ? 'Correto — excelente leitura da videoaula!'
+                            : 'Vamos revisar juntos com base no vídeo:'}
+                        </p>
+                        <p className="leading-relaxed">{currentQuiz.explicacao}</p>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
 
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--es-border)]">
                 <div className="flex flex-wrap gap-1">
@@ -574,7 +655,19 @@ export function EstudanteView({
             </div>
           }
         >
-          <SignIdentificationActivity items={signItems} onProject={onProject} />
+          <SignIdentificationActivity
+            items={signItems}
+            onProject={onProject}
+            studentProgress={studentProgress}
+            isPersistedStudent={isPersistedStudent}
+            onRecordSignAnswer={onRecordSignAnswer}
+            onRecordSignHint={onRecordSignHint}
+            onMarkSignDoubt={onMarkSignDoubt}
+            onChangeSignIndex={onChangeSignIndex}
+            onResetSignPractice={onResetSignPractice}
+            onPracticeAlphabet={onPracticeAlphabet}
+            onRecordAlphabetAttempt={onRecordAlphabetAttempt}
+          />
         </Suspense>
       ) : (
         <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 text-center space-y-2">

@@ -11,6 +11,7 @@
 3. **PII Isolation**:
    - `/users/{userId}` containing user emails can only be read by the account owner (`request.auth.uid == userId`) or an authorized `gestor`.
    - `/roleAssignments/{assignmentId}` can only be listed by a `gestor` or filtered strictly to `resource.data.email == request.auth.token.email`.
+   - `/studentProgress/{studentId}` can only be created/updated by the student owner (`request.auth.uid == studentId` with `role == 'estudante'` and `status == 'autorizado'`), read by the owner or an authorized `professor`/`gestor`, and listed ONLY by an authorized `professor`/`gestor` (`limit(50)`).
 4. **Input & Timestamp Integrity**:
    - All document IDs are checked with `isValidId()` (`^[a-zA-Z0-9_\-]+$`, `<= 128`).
    - All `createdAt` and `updatedAt` timestamps must equal `request.time`, and `createdAt` / `ownerId` / `uid` remain immutable after creation.
@@ -28,3 +29,4 @@
 10. **Student Tampering with Release Flag (`lessonPlans/{id}`)**: Student attempts to update `liberadaParaAlunos: true` -> `PERMISSION_DENIED`.
 11. **Student Unlocking Quiz Config (`activityAccessConfig/global`)**: Student updates `quizLiberado: true` -> `PERMISSION_DENIED`.
 12. **ID Poisoning & Timestamp Forgery (`lessonPlans/{1.5kb_id}`)**: Teacher sends oversized document ID or backdated `createdAt` timestamp != `request.time` -> `PERMISSION_DENIED`.
+13. **Cross-Student Progress Read/Write (`studentProgress/{otherStudentUid}`)**: Student tries to read, list, or overwrite another student's `/studentProgress` document -> `PERMISSION_DENIED`.

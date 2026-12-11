@@ -1,16 +1,25 @@
-import { Suspense, lazy, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
+  AlertTriangle,
   BookOpen,
   Box,
   CheckCircle2,
   Eye,
+  Flag,
   HelpCircle,
   MonitorPlay,
   RotateCcw,
+  Sparkles,
   Video,
   XCircle,
 } from 'lucide-react';
-import type { ProjectionPayload, SignPracticeItem } from '../types/entresinais';
+import { LIBRAS_ALPHABET_ENTRIES } from '../data/alphabetData';
+import type {
+  ProjectionPayload,
+  SignPracticeItem,
+  StudentProgressRecord,
+} from '../types/entresinais';
 import { YouTubeVideoCard } from './YouTubeVideoCard';
 
 const SignMotionPlayer = lazy(() =>
@@ -30,29 +39,97 @@ function SignPlayerFallback() {
 interface SignIdentificationActivityProps {
   items: SignPracticeItem[];
   onProject: (payload: ProjectionPayload) => void;
+  studentProgress?: StudentProgressRecord | null;
+  isPersistedStudent?: boolean;
+  onRecordSignAnswer?: (itemId: string, isCorrect: boolean, stageIdx: number) => void;
+  onRecordSignHint?: (itemId: string) => void;
+  onMarkSignDoubt?: (itemId: string, stageIdx: number) => void;
+  onChangeSignIndex?: (index: number) => void;
+  onResetSignPractice?: () => void;
+  onPracticeAlphabet?: (letter: string) => void;
+  onRecordAlphabetAttempt?: (entryId: string, letter: string, isCorrect: boolean) => void;
 }
 
-type PracticeMode = 'desafio' | 'guia';
+type PracticeMode = 'desafio' | 'alfabeto' | 'guia';
+type AlphabetSubMode = 'explorar' | 'treino';
 
 export function SignIdentificationActivity({
   items,
   onProject,
+  studentProgress,
+  isPersistedStudent = false,
+  onRecordSignAnswer,
+  onRecordSignHint,
+  onMarkSignDoubt,
+  onChangeSignIndex,
+  onResetSignPractice,
+  onPracticeAlphabet,
+  onRecordAlphabetAttempt,
 }: SignIdentificationActivityProps) {
   const [mode, setMode] = useState<PracticeMode>('desafio');
-  const [currentIdx, setCurrentIdx] = useState(0);
+  const [currentIdx, setCurrentIdx] = useState(() => studentProgress?.lastSignIndex || 0);
+  const [activeStageIdx, setActiveStageIdx] = useState<0 | 1>(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [showHint, setShowHint] = useState(false);
   const [showVideo, setShowVideo] = useState(false);
-  const [answeredResults, setAnsweredResults] = useState<Record<string, boolean>>({});
+
+  // Fallback local state when in preview mode (teachers / visitors)
+  const [localAnsweredResults, setLocalAnsweredResults] = useState<Record<string, boolean>>({});
+  const [localDoubtMarks, setLocalDoubtMarks] = useState<string[]>([]);
+  const [localAlphabetPracticed, setLocalAlphabetPracticed] = useState<string[]>([]);
+
+  // Alphabet A-Z state
+  const [alphabetSubMode, setAlphabetSubMode] = useState<AlphabetSubMode>('explorar');
+  const [selectedAlphaIdx, setSelectedAlphaIdx] = useState(0);
+  const [alphaSelectedOption, setAlphaSelectedOption] = useState<string | null>(null);
+  const [showAlphaVideo, setShowAlphaVideo] = useState(false);
+
+  // Guide state (max 1 active 3D player at a time)
   const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
-  // Mantém no máximo 1 contexto WebGL 3D ativo no Guia Ilustrado; demais cards exibem YouTube/parâmetros
   const [activeGuide3dId, setActiveGuide3dId] = useState<string>(() => items[0]?.id || 'sign-bom-dia');
+
+  // Sync currentIdx once when studentProgress loads from Firestore
+  const progressUid = studentProgress?.uid;
+  const savedSignIndex = studentProgress?.lastSignIndex;
+  useEffect(() => {
+    if (isPersistedStudent && typeof savedSignIndex === 'number') {
+      setCurrentIdx(savedSignIndex);
+    }
+  }, [isPersistedStudent, progressUid, savedSignIndex]);
+
+  const answeredResults = useMemo(() => {
+    if (isPersistedStudent && studentProgress) {
+      const map: Record<string, boolean> = {};
+      for (const id of studentProgress.signWrongIds) map[id] = false;
+      for (const id of studentProgress.signCorrectIds) map[id] = true;
+      return map;
+    }
+    return localAnsweredResults;
+  }, [isPersistedStudent, studentProgress, localAnsweredResults]);
+
+  const doubtMarksSet = useMemo(() => {
+    const list =
+      isPersistedStudent && studentProgress ? studentProgress.signDoubtMarks : localDoubtMarks;
+    return new Set(list);
+  }, [isPersistedStudent, studentProgress, localDoubtMarks]);
+
+  const alphabetPracticedSet = useMemo(() => {
+    const list =
+      isPersistedStudent && studentProgress
+        ? studentProgress.alphabetPracticed
+        : localAlphabetPracticed;
+    return new Set(list);
+  }, [isPersistedStudent, studentProgress, localAlphabetPracticed]);
 
   const safeIdx = items.length > 0 ? currentIdx % items.length : 0;
   const currentItem = items[safeIdx] || items[0];
   const resolvedGuide3dId = items.some((it) => it.id === activeGuide3dId)
     ? activeGuide3dId
     : items[0]?.id || '';
+
+  const currentAlphaEntry =
+    LIBRAS_ALPHABET_ENTRIES[selectedAlphaIdx % LIBRAS_ALPHABET_ENTRIES.length] ||
+    LIBRAS_ALPHABET_ENTRIES[0];
 
   const shuffledOptions = useMemo(() => {
     if (!currentItem) return [];
@@ -61,38 +138,124 @@ export function SignIdentificationActivity({
     return [...raw.slice(shift), ...raw.slice(0, shift)];
   }, [currentItem, safeIdx]);
 
+  const shuffledAlphaOptions = useMemo(() => {
+    if (!currentAlphaEntry) return [];
+    const raw = [currentAlphaEntry.item.sinalNome, ...currentAlphaEntry.item.distratores];
+    const shift = (selectedAlphaIdx * 2 + 1) % raw.length;
+    return [...raw.slice(shift), ...raw.slice(0, shift)];
+  }, [currentAlphaEntry, selectedAlphaIdx]);
+
   if (!currentItem) return null;
 
   const totalAnswered = Object.keys(answeredResults).length;
   const totalCorrect = Object.values(answeredResults).filter(Boolean).length;
-  const isAnswered = selectedOption !== null;
-  const isCorrect = selectedOption === currentItem.sinalNome;
+  const savedItemResult = answeredResults[currentItem.id];
+  const isAnswered = selectedOption !== null || savedItemResult !== undefined;
+  const isCorrect =
+    selectedOption !== null
+      ? selectedOption === currentItem.sinalNome
+      : savedItemResult === true;
+
+  const currentDoubtKey = `${currentItem.id}|etapa-${activeStageIdx + 1}`;
+  const isCurrentDoubtMarked = doubtMarksSet.has(currentDoubtKey);
+
+  const alphaDoubtKey = `${currentAlphaEntry.id}|etapa-1`;
+  const isAlphaDoubtMarked = doubtMarksSet.has(alphaDoubtKey);
+  const isAlphaPracticed = alphabetPracticedSet.has(currentAlphaEntry.letter);
 
   const handleSelectOption = (option: string) => {
     if (isAnswered) return;
+    const right = option === currentItem.sinalNome;
     setSelectedOption(option);
-    setAnsweredResults((prev) => ({
-      ...prev,
-      [currentItem.id]: option === currentItem.sinalNome,
-    }));
+    if (!isPersistedStudent) {
+      setLocalAnsweredResults((prev) => ({
+        ...prev,
+        [currentItem.id]: right,
+      }));
+    }
+    onRecordSignAnswer?.(currentItem.id, right, activeStageIdx);
   };
 
-  const handleNextSign = () => {
+  const handleToggleHint = () => {
+    const nextShow = !showHint;
+    setShowHint(nextShow);
+    if (nextShow) {
+      onRecordSignHint?.(currentItem.id);
+    }
+  };
+
+  const handleMarkDoubt = (itemId: string, stageIdx: number) => {
+    const key = `${itemId}|etapa-${stageIdx + 1}`;
+    if (!isPersistedStudent) {
+      setLocalDoubtMarks((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    }
+    onMarkSignDoubt?.(itemId, stageIdx);
+  };
+
+  const goToSignIndex = (nextIdx: number) => {
+    const safeNext = items.length > 0 ? nextIdx % items.length : 0;
+    setCurrentIdx(safeNext);
+    setActiveStageIdx(0);
     setSelectedOption(null);
     setShowHint(false);
     setShowVideo(false);
-    setCurrentIdx((prev) => (prev + 1) % items.length);
+    onChangeSignIndex?.(safeNext);
   };
 
   const handleResetPractice = () => {
     setCurrentIdx(0);
+    setActiveStageIdx(0);
     setSelectedOption(null);
     setShowHint(false);
     setShowVideo(false);
-    setAnsweredResults({});
+    if (!isPersistedStudent) {
+      setLocalAnsweredResults({});
+    }
+    onResetSignPractice?.();
   };
 
-  const handleProjectSigns = () => {
+  const handlePracticeAlphaLetter = (letter: string) => {
+    if (!isPersistedStudent) {
+      setLocalAlphabetPracticed((prev) => (prev.includes(letter) ? prev : [...prev, letter]));
+    }
+    onPracticeAlphabet?.(letter);
+  };
+
+  const handleSelectAlphaOption = (opt: string) => {
+    if (alphaSelectedOption !== null) return;
+    const right = opt === currentAlphaEntry.item.sinalNome;
+    setAlphaSelectedOption(opt);
+    if (right) {
+      handlePracticeAlphaLetter(currentAlphaEntry.letter);
+    }
+    onRecordAlphabetAttempt?.(currentAlphaEntry.id, currentAlphaEntry.letter, right);
+  };
+
+  const handleNextAlpha = () => {
+    setAlphaSelectedOption(null);
+    setSelectedAlphaIdx((prev) => (prev + 1) % LIBRAS_ALPHABET_ENTRIES.length);
+  };
+
+  const handleProjectContent = () => {
+    if (mode === 'alfabeto') {
+      const slides = LIBRAS_ALPHABET_ENTRIES.map(
+        (entry) =>
+          `Letra ${entry.letter}${entry.hasMotion ? ' (Com movimento)' : ' (Estática)'}\n\n` +
+          `Configuração de mão: ${entry.handshapeTip}\n` +
+          `Orientação: ${entry.orientationTip}\n` +
+          `Movimento: ${entry.movementTip}` +
+          (entry.confusionAlert ? `\n\nAtenção: ${entry.confusionAlert}` : '')
+      );
+      const video = LIBRAS_ALPHABET_ENTRIES[0].item.videoApoio;
+      onProject({
+        titulo: 'Alfabeto Manual em Libras (A–Z)',
+        meta: 'Datilologia · Configurações de Mão e Letras com Movimento',
+        slides,
+        videos: video ? [video] : [],
+      });
+      return;
+    }
+
     const slides = items.map((sign, i) => {
       const stepsText = sign.etapasMovimento
         .map((st) => `${st.labelCompleta}: ${st.descricao}`)
@@ -110,7 +273,7 @@ export function SignIdentificationActivity({
 
     onProject({
       titulo: 'Guia Visual de Sinais Básicos em Libras',
-      meta: 'Fixação de Saudações e Convivência Escolar',
+      meta: 'Saudações, Convivência Escolar e Boas Práticas',
       slides,
       videos: uniqueVideos,
     });
@@ -124,17 +287,18 @@ export function SignIdentificationActivity({
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--es-border)] pb-4">
         <div>
           <p className="text-xs font-semibold text-[var(--es-green)]">
-            Prática Visual de Fixação · Modelo 3D Interativo e Vídeo do YouTube
+            Prática Visual de Fixação · Motor 3D / 2D Interativo e YouTube
           </p>
           <h2
             id="titulo-pratica-sinais"
             className="mt-1 text-xl font-extrabold text-[var(--es-blue-dark)]"
           >
-            Identifique o Sinal pelo Modelo 3D e Movimento
+            Sinais Escolares e Alfabeto Manual em Libras (A–Z)
           </h2>
           <p className="mt-1 text-sm text-[var(--es-muted)] max-w-2xl">
-            Gire o intérprete 3D, aproxime a câmera para observar cada dedo ou pause nas etapas 1 e
-            2. Após responder, compare diretamente com o vídeo real do YouTube de referência.
+            Gire o intérprete 3D ou alterne para o modo 2D ilustrado, pause nas etapas do movimento
+            e pratique tanto os {items.length} sinais cotidianos quanto todas as 26 letras da
+            datilologia.
           </p>
         </div>
 
@@ -142,7 +306,7 @@ export function SignIdentificationActivity({
           <div
             role="tablist"
             aria-label="Modo da atividade com sinais em 3D"
-            className="flex items-center gap-1 rounded-lg bg-[var(--es-bg)] p-1 border border-[var(--es-border)]"
+            className="flex flex-wrap items-center gap-1 rounded-lg bg-[var(--es-bg)] p-1 border border-[var(--es-border)]"
           >
             <button
               type="button"
@@ -156,7 +320,21 @@ export function SignIdentificationActivity({
               }`}
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Desafio 3D</span>
+              <span>Desafio 3D ({items.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'alfabeto'}
+              onClick={() => setMode('alfabeto')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                mode === 'alfabeto'
+                  ? 'bg-[var(--es-btn-blue)] text-white'
+                  : 'text-[var(--es-text)] hover:bg-[var(--es-surface)]'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Alfabeto A–Z (26)</span>
             </button>
             <button
               type="button"
@@ -170,24 +348,24 @@ export function SignIdentificationActivity({
               }`}
             >
               <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Guia 3D + Vídeos ({items.length})</span>
+              <span>Guia 3D + Vídeos</span>
             </button>
           </div>
 
           <button
             type="button"
-            onClick={handleProjectSigns}
+            onClick={handleProjectContent}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer whitespace-nowrap"
           >
             <MonitorPlay className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Projetar sinais</span>
+            <span>{mode === 'alfabeto' ? 'Projetar alfabeto' : 'Projetar sinais'}</span>
           </button>
         </div>
       </div>
 
-      {mode === 'desafio' ? (
+      {/* ABA 1: DESAFIO 3D DOS SINAIS */}
+      {mode === 'desafio' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.12fr_1fr] items-start">
-          {/* Esquerda: Palco 3D WebGL interativo */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[var(--es-muted)] tabular-nums">
               <span>
@@ -200,18 +378,43 @@ export function SignIdentificationActivity({
             </div>
 
             <Suspense fallback={<SignPlayerFallback />}>
-              <SignMotionPlayer item={currentItem} hideLabelSpoiler={!isAnswered} />
+              <SignMotionPlayer
+                item={currentItem}
+                hideLabelSpoiler={!isAnswered}
+                onStepChange={setActiveStageIdx}
+              />
             </Suspense>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setShowHint((h) => !h)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
-              >
-                <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{showHint ? 'Ocultar dica dos parâmetros' : 'Dica: observar parâmetros'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleHint}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+                >
+                  <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {showHint ? 'Ocultar dica dos parâmetros' : 'Dica: observar parâmetros'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleMarkDoubt(currentItem.id, activeStageIdx)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                    isCurrentDoubtMarked
+                      ? 'border-[var(--es-amber)] bg-[var(--es-amber-soft)] text-[var(--es-amber-text)]'
+                      : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:bg-[var(--es-amber-soft)]'
+                  }`}
+                >
+                  <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {isCurrentDoubtMarked
+                      ? `Dúvida marcada (Etapa ${activeStageIdx + 1})`
+                      : `Tenho dúvida na Etapa ${activeStageIdx + 1}`}
+                  </span>
+                </button>
+              </div>
 
               {totalAnswered > 0 && (
                 <button
@@ -240,7 +443,6 @@ export function SignIdentificationActivity({
             )}
           </div>
 
-          {/* Direita: Opções e Feedback */}
           <div className="space-y-4">
             <div>
               <h3 className="text-base sm:text-lg font-bold text-[var(--es-text)]">
@@ -251,6 +453,15 @@ export function SignIdentificationActivity({
                 em 3D antes de responder.
               </p>
             </div>
+
+            {savedItemResult !== undefined && selectedOption === null && (
+              <div className="rounded-lg border border-[var(--es-border)] bg-[var(--es-blue-soft)] px-3 py-2 text-xs font-semibold text-[var(--es-blue-dark)]">
+                Progresso recuperado:{' '}
+                {savedItemResult
+                  ? 'você já acertou este sinal nesta série.'
+                  : 'este sinal ficou marcado para revisão nesta série.'}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-2.5">
               {shuffledOptions.map((opt) => {
@@ -331,19 +542,14 @@ export function SignIdentificationActivity({
               </div>
             )}
 
-            <div className="flex items-center justify-between pt-2 border-t border-[var(--es-border)]">
-              <div className="flex gap-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--es-border)]">
+              <div className="flex flex-wrap gap-1.5">
                 {items.map((it, idx) => (
                   <button
                     key={it.id}
                     type="button"
-                    aria-label={`Ir para sinal ${idx + 1}`}
-                    onClick={() => {
-                      setCurrentIdx(idx);
-                      setSelectedOption(null);
-                      setShowHint(false);
-                      setShowVideo(false);
-                    }}
+                    aria-label={`Ir para sinal ${idx + 1}: ${it.sinalNome}`}
+                    onClick={() => goToSignIndex(idx)}
                     className={`h-2.5 w-6 rounded-sm transition-colors cursor-pointer ${
                       idx === safeIdx
                         ? 'bg-[var(--es-btn-blue)]'
@@ -359,7 +565,7 @@ export function SignIdentificationActivity({
 
               <button
                 type="button"
-                onClick={handleNextSign}
+                onClick={() => goToSignIndex(safeIdx + 1)}
                 className="rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer whitespace-nowrap"
               >
                 Próximo sinal →
@@ -367,12 +573,333 @@ export function SignIdentificationActivity({
             </div>
           </div>
         </div>
-      ) : (
-        /* Guia de Estudo: 1 viewport 3D ativo por vez + cards de vídeo real do YouTube */
+      )}
+
+      {/* ABA 2: ALFABETO MANUAL A-Z */}
+      {mode === 'alfabeto' && (
+        <div className="space-y-5">
+          {/* Subcontroles + legenda do alfabeto */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] p-3.5">
+            <div className="space-y-0.5">
+              <p className="text-xs font-bold text-[var(--es-blue-dark)]">
+                Datilologia Completa (A–Z) · {alphabetPracticedSet.size} de 26 letras praticadas
+              </p>
+              <p className="text-[11px] text-[var(--es-muted)]">
+                Letras com indicador <Activity className="inline h-3 w-3 text-[var(--es-amber-text)]" aria-hidden="true" /> possuem movimento obrigatório em Libras (H, J, K, X, Z).
+              </p>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Modo de estudo do alfabeto"
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] p-1"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setAlphabetSubMode('explorar');
+                  setAlphaSelectedOption(null);
+                }}
+                className={`rounded-md px-3 py-1 text-xs font-bold cursor-pointer transition-colors ${
+                  alphabetSubMode === 'explorar'
+                    ? 'bg-[var(--es-btn-blue)] text-white'
+                    : 'text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+                }`}
+              >
+                Explorar A–Z
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAlphabetSubMode('treino');
+                  setAlphaSelectedOption(null);
+                }}
+                className={`rounded-md px-3 py-1 text-xs font-bold cursor-pointer transition-colors ${
+                  alphabetSubMode === 'treino'
+                    ? 'bg-[var(--es-btn-green)] text-white'
+                    : 'text-[var(--es-text)] hover:bg-[var(--es-green-soft)]'
+                }`}
+              >
+                Treino de Reconhecimento
+              </button>
+            </div>
+          </div>
+
+          {/* Grade interativa A-Z */}
+          <div
+            role="group"
+            aria-label="Selecionar letra do alfabeto manual em Libras"
+            className="grid grid-cols-7 sm:grid-cols-13 gap-1.5"
+          >
+            {LIBRAS_ALPHABET_ENTRIES.map((entry, idx) => {
+              const isSelected = idx === selectedAlphaIdx % LIBRAS_ALPHABET_ENTRIES.length;
+              const practiced = alphabetPracticedSet.has(entry.letter);
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedAlphaIdx(idx);
+                    setAlphaSelectedOption(null);
+                  }}
+                  aria-pressed={isSelected}
+                  title={`Letra ${entry.letter}${entry.hasMotion ? ' (com movimento)' : ''}`}
+                  className={`relative flex flex-col items-center justify-center rounded-lg border py-2 text-sm font-extrabold transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'border-[var(--es-blue)] bg-[var(--es-btn-blue)] text-white shadow-sm'
+                      : practiced
+                      ? 'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-green)] hover:brightness-95'
+                      : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)]'
+                  }`}
+                >
+                  <span>{entry.letter}</span>
+                  {entry.hasMotion && (
+                    <span
+                      aria-hidden="true"
+                      className={`mt-0.5 h-1 w-3 rounded-full ${
+                        isSelected ? 'bg-[#F0B85C]' : 'bg-[var(--es-amber)]'
+                      }`}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Palco único 3D/2D + Painel didático da letra */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.12fr_1fr] items-start">
+            <div className="space-y-3">
+              <Suspense fallback={<SignPlayerFallback />}>
+                <SignMotionPlayer
+                  item={currentAlphaEntry.item}
+                  hideLabelSpoiler={alphabetSubMode === 'treino' && alphaSelectedOption === null}
+                />
+              </Suspense>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => handlePracticeAlphaLetter(currentAlphaEntry.letter)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                    isAlphaPracticed
+                      ? 'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-green)]'
+                      : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-blue-dark)] hover:bg-[var(--es-green-soft)]'
+                  }`}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {isAlphaPracticed ? 'Letra praticada ✓' : 'Marcar letra como praticada'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleMarkDoubt(currentAlphaEntry.id, 0)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                    isAlphaDoubtMarked
+                      ? 'border-[var(--es-amber)] bg-[var(--es-amber-soft)] text-[var(--es-amber-text)]'
+                      : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:bg-[var(--es-amber-soft)]'
+                  }`}
+                >
+                  <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {isAlphaDoubtMarked ? 'Dúvida registrada para o professor' : 'Tenho dúvida nesta letra'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {alphabetSubMode === 'explorar' ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-11 w-11 place-items-center rounded-xl bg-[var(--es-btn-blue)] text-xl font-extrabold text-white">
+                        {currentAlphaEntry.letter}
+                      </span>
+                      <div>
+                        <p className="text-xs font-semibold text-[var(--es-muted)]">
+                          Alfabeto Manual em Libras
+                        </p>
+                        <h3 className="text-lg font-extrabold text-[var(--es-blue-dark)]">
+                          Letra {currentAlphaEntry.letter}
+                        </h3>
+                      </div>
+                    </div>
+                    <span
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-bold ${
+                        currentAlphaEntry.hasMotion
+                          ? 'bg-[var(--es-amber-soft)] text-[var(--es-amber-text)]'
+                          : 'bg-[var(--es-blue-soft)] text-[var(--es-blue-dark)]'
+                      }`}
+                    >
+                      {currentAlphaEntry.hasMotion ? 'Com movimento' : 'Configuração estática'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 text-xs text-[var(--es-text)] leading-relaxed pt-1">
+                    <p>
+                      <strong>Configuração da mão:</strong> {currentAlphaEntry.handshapeTip}
+                    </p>
+                    <p>
+                      <strong>Orientação da palma:</strong> {currentAlphaEntry.orientationTip}
+                    </p>
+                    <p>
+                      <strong>Movimento:</strong> {currentAlphaEntry.movementTip}
+                    </p>
+                  </div>
+
+                  {currentAlphaEntry.confusionAlert && (
+                    <div className="rounded-lg border border-[var(--es-amber)] bg-[var(--es-amber-soft)] p-3 text-xs text-[var(--es-text)] flex items-start gap-2">
+                      <AlertTriangle
+                        className="h-4 w-4 shrink-0 text-[var(--es-amber-text)] mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        <strong>Ponto de atenção:</strong> {currentAlphaEntry.confusionAlert}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {currentAlphaEntry.item.videoApoio && (
+                  <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-[var(--es-blue-dark)]">
+                        Vídeo real de apoio — Letra {currentAlphaEntry.letter} (Incluir Tecnologia)
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowAlphaVideo((v) => !v)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-1 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+                      >
+                        <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{showAlphaVideo ? 'Ocultar vídeo' : 'Abrir vídeo'}</span>
+                      </button>
+                    </div>
+                    {showAlphaVideo && (
+                      <YouTubeVideoCard
+                        video={currentAlphaEntry.item.videoApoio}
+                        compact
+                        defaultExpanded
+                      />
+                    )}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedAlphaIdx(
+                        (prev) =>
+                          (prev - 1 + LIBRAS_ALPHABET_ENTRIES.length) %
+                          LIBRAS_ALPHABET_ENTRIES.length
+                      )
+                    }
+                    className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+                  >
+                    ← Letra anterior
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleNextAlpha}
+                    className="rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] cursor-pointer"
+                  >
+                    Próxima letra →
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Submodo Treino Rápido A-Z */
+              <div className="space-y-4">
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-[var(--es-text)]">
+                    Qual letra do alfabeto manual está sendo sinalizada?
+                  </h3>
+                  <p className="text-xs text-[var(--es-muted)] mt-1">
+                    Observe a posição exata do polegar (por fora no F, por dentro no T, ao lado no
+                    A, na frente no S) e os movimentos de H, J, K, X e Z.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  {shuffledAlphaOptions.map((opt) => {
+                    const isRight = opt === currentAlphaEntry.item.sinalNome;
+                    const isChosen = opt === alphaSelectedOption;
+                    const answered = alphaSelectedOption !== null;
+
+                    let cls =
+                      'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:border-[var(--es-blue)] hover:bg-[var(--es-blue-soft)]';
+                    if (answered) {
+                      if (isRight) {
+                        cls =
+                          'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-green)]';
+                      } else if (isChosen) {
+                        cls =
+                          'border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] text-[var(--es-danger-text)]';
+                      } else {
+                        cls = 'border-[var(--es-border)] bg-[var(--es-bg)] opacity-65';
+                      }
+                    }
+
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        disabled={answered}
+                        onClick={() => handleSelectAlphaOption(opt)}
+                        className={`flex items-center justify-between gap-2 rounded-lg border-2 px-4 py-3 text-left text-sm font-bold transition-colors cursor-pointer disabled:cursor-default ${cls}`}
+                      >
+                        <span>{opt}</span>
+                        {answered && isRight && (
+                          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        )}
+                        {answered && isChosen && !isRight && (
+                          <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {alphaSelectedOption !== null && (
+                  <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-green-soft)] p-4 text-xs text-[var(--es-text)] space-y-1.5">
+                    <p className="font-extrabold text-[var(--es-green)]">
+                      {alphaSelectedOption === currentAlphaEntry.item.sinalNome
+                        ? `Correto! Esta é a ${currentAlphaEntry.item.sinalNome}.`
+                        : `A resposta correta é ${currentAlphaEntry.item.sinalNome}.`}
+                    </p>
+                    <p>{currentAlphaEntry.handshapeTip}</p>
+                    {currentAlphaEntry.confusionAlert && (
+                      <p className="font-semibold">{currentAlphaEntry.confusionAlert}</p>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end pt-2 border-t border-[var(--es-border)]">
+                  <button
+                    type="button"
+                    onClick={handleNextAlpha}
+                    className="rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] cursor-pointer"
+                  >
+                    Próxima letra →
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ABA 3: GUIA DE ESTUDO 3D + VIDEOS */}
+      {mode === 'guia' && (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {items.map((item) => {
             const isExpanded = selectedGuideId === item.id;
             const is3dActive = resolvedGuide3dId === item.id;
+            const guideDoubtMarked =
+              doubtMarksSet.has(`${item.id}|etapa-1`) || doubtMarksSet.has(`${item.id}|etapa-2`);
 
             return (
               <article
@@ -459,13 +986,28 @@ export function SignIdentificationActivity({
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setSelectedGuideId(isExpanded ? null : item.id)}
-                  className="rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
-                >
-                  {isExpanded ? 'Ocultar detalhes das etapas' : 'Ver etapas e parâmetros'}
-                </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedGuideId(isExpanded ? null : item.id)}
+                    className="rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer"
+                  >
+                    {isExpanded ? 'Ocultar detalhes das etapas' : 'Ver etapas e parâmetros'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleMarkDoubt(item.id, 0)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer ${
+                      guideDoubtMarked
+                        ? 'border-[var(--es-amber)] bg-[var(--es-amber-soft)] text-[var(--es-amber-text)]'
+                        : 'border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-muted)] hover:text-[var(--es-blue-dark)]'
+                    }`}
+                  >
+                    <Flag className="h-3 w-3" aria-hidden="true" />
+                    <span>{guideDoubtMarked ? 'Dúvida registrada' : 'Dúvida'}</span>
+                  </button>
+                </div>
               </article>
             );
           })}

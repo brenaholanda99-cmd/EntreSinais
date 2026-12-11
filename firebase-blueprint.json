@@ -393,6 +393,120 @@
         "ownerId",
         "createdAt"
       ]
+    },
+    "StudentProgressDoc": {
+      "title": "StudentProgressDoc",
+      "description": "Persisted per-student quiz, sign recognition, alphabet practice, and stage doubt history.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "turmaNome": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "etapa": {
+          "type": "string",
+          "enum": ["Fundamental I", "Fundamental II", "Ensino Médio", "Geral"]
+        },
+        "lastSignIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "lastQuizIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "signCorrectIds": {
+          "type": "array",
+          "maxItems": 60,
+          "items": { "type": "string", "maxLength": 80 }
+        },
+        "signWrongIds": {
+          "type": "array",
+          "maxItems": 60,
+          "items": { "type": "string", "maxLength": 80 }
+        },
+        "signHintIds": {
+          "type": "array",
+          "maxItems": 80,
+          "items": { "type": "string", "maxLength": 80 }
+        },
+        "signErrorEvents": {
+          "type": "array",
+          "maxItems": 120,
+          "items": { "type": "string", "maxLength": 100 }
+        },
+        "signDoubtMarks": {
+          "type": "array",
+          "maxItems": 80,
+          "items": { "type": "string", "maxLength": 100 }
+        },
+        "quizCorrectIds": {
+          "type": "array",
+          "maxItems": 40,
+          "items": { "type": "string", "maxLength": 80 }
+        },
+        "quizWrongIds": {
+          "type": "array",
+          "maxItems": 40,
+          "items": { "type": "string", "maxLength": 80 }
+        },
+        "quizErrorIds": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "type": "string", "maxLength": 80 }
+        },
+        "quizHintIds": {
+          "type": "array",
+          "maxItems": 60,
+          "items": { "type": "string", "maxLength": 80 }
+        },
+        "alphabetPracticed": {
+          "type": "array",
+          "maxItems": 30,
+          "items": { "type": "string", "maxLength": 16 }
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "turmaNome",
+        "etapa",
+        "lastSignIndex",
+        "lastQuizIndex",
+        "signCorrectIds",
+        "signWrongIds",
+        "signHintIds",
+        "signErrorEvents",
+        "signDoubtMarks",
+        "quizCorrectIds",
+        "quizWrongIds",
+        "quizErrorIds",
+        "quizHintIds",
+        "alphabetPracticed",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -423,6 +537,10 @@
     "/customVideos/{videoDocId}": {
       "schema": { "$ref": "#/entities/CustomVideoDoc" },
       "description": "Teacher-curated YouTube videos attached to library items."
+    },
+    "/studentProgress/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentProgressDoc" },
+      "description": "Individual student sign/quiz/alphabet progress and teacher-visible doubt indicators."
     }
   }
 }

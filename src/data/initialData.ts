@@ -801,6 +801,128 @@ export const SIGN_PRACTICE_ITEMS: SignPracticeItem[] = [
         'Observe a mão esquerda com apenas o dedo indicador estendido embaixo sustentando a mão direita plana em cima.',
     },
   },
+  {
+    id: 'sign-boa-tarde',
+    sinalNome: 'Boa tarde',
+    categoria: 'Saudações e Cortesia',
+    etapa: 'Fundamental I',
+    isSinalComposto: true,
+    etapasMovimento: [
+      {
+        labelSemSpoiler: 'Etapa 1 de 2 · Pinça fechada junto à boca abrindo para frente',
+        labelCompleta: 'Etapa 1: Sinal de BOA',
+        descricao:
+          'A mão direita inicia em pinça fechada junto à boca/queixo e abre suavemente para frente com a palma para cima.',
+      },
+      {
+        labelSemSpoiler: 'Etapa 2 de 2 · Mão plana ao lado do rosto avançando em arco suave',
+        labelCompleta: 'Etapa 2: Sinal de TARDE',
+        descricao:
+          'A mão plana com a palma voltada para frente posiciona-se ao lado do rosto/ombro e desce suavemente à frente, remetendo ao pôr do sol.',
+      },
+    ],
+    imagemUrl: '/src/assets/images/sinal_bom_dia_1796723572451.jpg',
+    imagemAlt:
+      'Demonstração em 3D do sinal Boa tarde em Libras: abertura de BOA seguida da mão plana com palma para frente descendo suavemente (TARDE).',
+    configuracaoMao:
+      'Sinal composto: pinça fechada que abre para frente (BOA) seguida de mão plana com palma para frente descendo suavemente (TARDE).',
+    pontoArticulacao: 'Queixo/boca (Etapa 1) e lateral direita do rosto em direção ao espaço neutro (Etapa 2).',
+    movimento:
+      'Abertura frontal saindo da boca (BOA) seguida de movimento descendente suave à frente (TARDE).',
+    expressaoNaoManual: 'Sorriso acolhedor e contato visual direcionado ao interlocutor.',
+    contextoUso:
+      'Amplia o repertório de acolhida no turno vespertino, contrastando o movimento suave (TARDE) com a letra D horizontal (DIA).',
+    distratores: ['Bom dia', 'Boa noite', 'Obrigado(a)'],
+    videoApoio: {
+      id: 'uREEiexMewk',
+      titulo: 'Libras - Boa tarde',
+      canal: 'Incluir Tecnologia',
+      url: 'https://www.youtube.com/watch?v=uREEiexMewk',
+      dicaAplicacao:
+        'Referência do canal Incluir Tecnologia: abertura da pinça junto ao queixo/boca (BOA) seguida da mão plana ao lado do rosto descendo suavemente (TARDE).',
+    },
+  },
+  {
+    id: 'sign-boa-noite',
+    sinalNome: 'Boa noite',
+    categoria: 'Saudações e Cortesia',
+    etapa: 'Fundamental I',
+    isSinalComposto: true,
+    etapasMovimento: [
+      {
+        labelSemSpoiler: 'Etapa 1 de 2 · Pinça fechada junto à boca abrindo para frente',
+        labelCompleta: 'Etapa 1: Sinal de BOA',
+        descricao:
+          'A mão direita parte da pinça fechada junto à boca/queixo e abre para frente com a palma voltada para cima.',
+      },
+      {
+        labelSemSpoiler: 'Etapa 2 de 2 · Mão direita plana cobrindo por cima da mão esquerda fechada',
+        labelCompleta: 'Etapa 2: Sinal de NOITE',
+        descricao:
+          'A mão esquerda fecha-se em punho diante do peito enquanto a mão direita plana (palma para baixo) desliza por cima dela na diagonal.',
+      },
+    ],
+    imagemUrl: '/src/assets/images/sinal_bom_dia_1796723572451.jpg',
+    imagemAlt:
+      'Demonstração em 3D do sinal Boa noite em Libras: abertura de BOA seguida da mão direita plana cobrindo o punho esquerdo fechado (NOITE).',
+    configuracaoMao:
+      'Sinal composto: pinça que abre (BOA) + mão esquerda fechada em punho de apoio e mão direita plana com palma para baixo cobrindo por cima (NOITE).',
+    pontoArticulacao: 'Queixo/boca (Etapa 1) e espaço neutro à frente do peito (Etapa 2).',
+    movimento:
+      'Abertura de BOA seguida do deslizamento da mão direita plana por cima do punho esquerdo fechado.',
+    expressaoNaoManual: 'Expressão serena e cordial de despedida ou chegada noturna.',
+    contextoUso:
+      'Essencial para turmas do turno noturno, EJA e despedidas ao fim das atividades.',
+    distratores: ['Boa tarde', 'Desculpa', 'Por favor'],
+    videoApoio: {
+      id: 'rLe5gwZh9oM',
+      titulo: 'Libras - Boa noite',
+      canal: 'Incluir Tecnologia',
+      url: 'https://www.youtube.com/watch?v=rLe5gwZh9oM',
+      dicaAplicacao:
+        'Referência do canal Incluir Tecnologia: abertura de BOA diante da boca seguida da mão direita plana deslizando por cima do punho esquerdo fechado (NOITE).',
+    },
+  },
+  {
+    id: 'sign-desculpa',
+    sinalNome: 'Desculpa',
+    categoria: 'Saudações e Cortesia',
+    etapa: 'Fundamental I',
+    isSinalComposto: false,
+    etapasMovimento: [
+      {
+        labelSemSpoiler: 'Etapa 1 de 2 · Mão em configuração Y subindo ao encontro do queixo',
+        labelCompleta: 'Etapa 1: Configuração em Y no queixo',
+        descricao:
+          'A mão assume a configuração da letra Y (polegar e dedo mínimo estendidos; demais dedos fechados) e aproxima-se do queixo com o dorso voltado para frente.',
+      },
+      {
+        labelSemSpoiler: 'Etapa 2 de 2 · Leve toque repetido no queixo com expressão empática',
+        labelCompleta: 'Etapa 2: Movimento suave e expressão não-manual',
+        descricao:
+          'A palma/polegar da mão em Y toca suavemente o queixo com inclinação empática da cabeça e sobrancelhas levemente arqueadas.',
+      },
+    ],
+    imagemUrl: '/src/assets/images/sinal_por_favor_1796723574451.jpg',
+    imagemAlt:
+      'Demonstração em 3D do sinal Desculpa em Libras: mão em configuração Y tocando suavemente o queixo com expressão empática.',
+    configuracaoMao: 'Configuração em Y (polegar e dedo mínimo estendidos; 3 dedos centrais fechados).',
+    pontoArticulacao: 'Região do queixo.',
+    movimento: 'Pequenos toques ou leve fricção circular junto ao queixo.',
+    expressaoNaoManual:
+      'Sobrancelhas levemente elevadas/franzidas e leve inclinação da cabeça demonstrando pedido sincero de desculpas.',
+    contextoUso:
+      'Fundamental na convivência escolar para pedir desculpas após um esbarrão ou equívoco, mostrando o peso gramatical da expressão facial.',
+    distratores: ['Por favor', 'Tudo bem?', 'Ajuda / Ajudar'],
+    videoApoio: {
+      id: 'XuYwAb0u6oY',
+      titulo: 'Libras - Desculpa',
+      canal: 'Incluir Tecnologia',
+      url: 'https://www.youtube.com/watch?v=XuYwAb0u6oY',
+      dicaAplicacao:
+        'Referência do canal Incluir Tecnologia: mão em configuração Y encostando no queixo com dorso voltado para fora e expressão empática.',
+    },
+  },
 ];
 
 export const ESCOLA_INICIAL: SchoolState = {

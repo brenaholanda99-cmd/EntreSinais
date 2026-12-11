@@ -24,6 +24,7 @@ import { sampleSignPose } from '../lib/libras3d/signPoses';
 interface SignMotionPlayerProps {
   item: SignPracticeItem;
   hideLabelSpoiler?: boolean;
+  onStepChange?: (stepIdx: 0 | 1) => void;
 }
 
 type CameraPresetId = ViewAngle2D;
@@ -58,9 +59,30 @@ interface WebGLStageBundle {
   rig: InterpreterRig;
   gl2: WebGL2RenderingContext;
   hasFence: boolean;
+  isSoftwareGl: boolean;
 }
 
-export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionPlayerProps) {
+function detectSoftwareWebGL(): boolean {
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+    if (!gl) return false;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererStr = String(
+      gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? ''
+    );
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(rendererStr);
+  } catch {
+    return false;
+  }
+}
+
+export function SignMotionPlayer({
+  item,
+  hideLabelSpoiler = false,
+  onStepChange,
+}: SignMotionPlayerProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
@@ -87,6 +109,7 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
   const isPlayingRef = useRef(isPlaying);
   const slowModeRef = useRef(slowMode);
   const showTrajectoryRef = useRef(showTrajectory);
+  const onStepChangeRef = useRef(onStepChange);
   const progressRef = useRef(0);
   const stepIdxRef = useRef<0 | 1>(0);
   const legendRef = useRef(fingerLegend);
@@ -113,9 +136,16 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
   isPlayingRef.current = isPlaying;
   slowModeRef.current = slowMode;
   showTrajectoryRef.current = showTrajectory;
+  onStepChangeRef.current = onStepChange;
 
   // Marca quadros sujos ao trocar modo 3D/2D, reprodução ou trajetória enquanto pausado
   useEffect(() => {
+    if (viewMode === '3d' && webglBundleRef.current) {
+      const { w, h } = stageSizeRef.current;
+      webglBundleRef.current.camera.aspect = w / h;
+      webglBundleRef.current.camera.updateProjectionMatrix();
+      webglBundleRef.current.renderer.setSize(w, h, false);
+    }
     dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 10);
     wakeLoopRef.current?.();
   }, [isPlaying, viewMode, showTrajectory]);
@@ -129,6 +159,7 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
     dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 10);
     wakeLoopRef.current?.();
     setActiveStepIdx(0);
+    onStepChangeRef.current?.(0);
     setFingerLegend(initial.fingerLegend);
     legendRef.current = initial.fingerLegend;
     if (progressBarRef.current) {
@@ -141,10 +172,19 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
   const applyPreset = (preset: CameraPresetId) => {
     setCameraPreset(preset);
     const cfg = CAMERA_PRESETS[preset];
-    desiredCameraRef.current.pos.set(...cfg.pos);
-    desiredCameraRef.current.target.set(...cfg.target);
-    desiredCameraRef.current.active = true;
-    dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 45);
+    const b = webglBundleRef.current;
+    if (b && b.isSoftwareGl) {
+      b.camera.position.set(...cfg.pos);
+      b.controls.target.set(...cfg.target);
+      b.controls.update();
+      desiredCameraRef.current.active = false;
+      dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 4);
+    } else {
+      desiredCameraRef.current.pos.set(...cfg.pos);
+      desiredCameraRef.current.target.set(...cfg.target);
+      desiredCameraRef.current.active = true;
+      dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 45);
+    }
     wakeLoopRef.current?.();
   };
 
@@ -183,30 +223,25 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
     let handleContextLost: ((e: Event) => void) | null = null;
     let handleContextRestored: (() => void) | null = null;
 
+    let isRenderingFrame = false;
+    const isSoftwareGl = detectSoftwareWebGL();
+
     try {
       const renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: !isSoftwareGl,
         powerPreference: 'high-performance',
         alpha: false,
       });
 
       const gl = renderer.getContext();
-      const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
-      const rendererString = debugExt
-        ? String(gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL) || '')
-        : '';
-      const isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(
-        rendererString
-      );
-
-      const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
       renderer.setPixelRatio(dpr);
       renderer.setSize(initW, initH);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.04;
       renderer.shadowMap.enabled = !isSoftwareGl;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
 
       renderer.domElement.style.display = 'block';
       renderer.domElement.style.width = '100%';
@@ -231,8 +266,8 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
 
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.target.set(...CAMERA_PRESETS.geral.target);
-      controls.enableDamping = true;
-      controls.dampingFactor = 0.08;
+      controls.enableDamping = !isSoftwareGl;
+      controls.dampingFactor = 0.09;
       controls.enablePan = false;
       controls.minDistance = 0.58;
       controls.maxDistance = 1.95;
@@ -244,12 +279,16 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
 
       handleControlStart = () => {
         desiredCameraRef.current.active = false;
-        dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 50);
-        wakeLoopRef.current?.();
+        dirtyFramesRef.current = Math.max(dirtyFramesRef.current, isSoftwareGl ? 3 : 36);
+        if (!isRenderingFrame) {
+          wakeLoopRef.current?.();
+        }
       };
       handleControlChange = () => {
-        dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 45);
-        wakeLoopRef.current?.();
+        dirtyFramesRef.current = Math.max(dirtyFramesRef.current, isSoftwareGl ? 3 : 30);
+        if (!isRenderingFrame) {
+          wakeLoopRef.current?.();
+        }
       };
       controls.addEventListener('start', handleControlStart);
       controls.addEventListener('change', handleControlChange);
@@ -261,13 +300,13 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
       keyLight.position.set(1.3, 2.4, 2.2);
       if (!isSoftwareGl) {
         keyLight.castShadow = true;
-        keyLight.shadow.mapSize.set(1024, 1024);
+        keyLight.shadow.mapSize.set(768, 768);
         keyLight.shadow.camera.near = 0.5;
         keyLight.shadow.camera.far = 6;
-        keyLight.shadow.camera.left = -1.1;
-        keyLight.shadow.camera.right = 1.1;
-        keyLight.shadow.camera.top = 1.2;
-        keyLight.shadow.camera.bottom = -0.8;
+        keyLight.shadow.camera.left = -0.68;
+        keyLight.shadow.camera.right = 0.68;
+        keyLight.shadow.camera.top = 0.95;
+        keyLight.shadow.camera.bottom = -0.65;
         keyLight.shadow.bias = -0.0004;
         keyLight.shadow.normalBias = 0.02;
       }
@@ -292,6 +331,13 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
       const rig = createInterpreterRig();
       scene.add(rig.root);
 
+      // Posiciona pose inicial e pré-compila shaders em GPU para evitar engasgo na primeira interação
+      const initialSample = sampleSignPose(itemIdRef.current, progressRef.current);
+      rig.applyPose(initialSample, false, showTrajectoryRef.current, { physicsSolved: true });
+      if (!isSoftwareGl) {
+        renderer.compile(scene, camera);
+      }
+
       handleContextLost = (e: Event) => {
         e.preventDefault();
         setWebglError('Contexto gráfico 3D pausado pelo navegador. Use o modo 2D ou recarregue.');
@@ -313,6 +359,7 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
         rig,
         gl2,
         hasFence,
+        isSoftwareGl,
       };
       webglBundleRef.current = bundle;
     } catch {
@@ -342,7 +389,9 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
           bundle.renderer.setSize(w, h, false);
         }
         dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 6);
-        wakeLoopRef.current?.();
+        if (!isRenderingFrame) {
+          wakeLoopRef.current?.();
+        }
       });
     });
     resizeObserver.observe(stageEl);
@@ -362,15 +411,25 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
         rafId = 0;
         return;
       }
+      if (rafId !== 0 || pendingTimeoutId !== null) {
+        return;
+      }
       afterDraw(animate);
     };
 
     const wakeLoop = () => {
-      if (disposed || !isVisibleRef.current || !isTabActiveRef.current) return;
-      if (!rafId && pendingTimeoutId === null) {
-        lastTime = performance.now();
-        rafId = requestAnimationFrame(animate);
+      if (
+        disposed ||
+        isRenderingFrame ||
+        rafId !== 0 ||
+        pendingTimeoutId !== null ||
+        !isVisibleRef.current ||
+        !isTabActiveRef.current
+      ) {
+        return;
       }
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(animate);
     };
     wakeLoopRef.current = wakeLoop;
 
@@ -384,7 +443,7 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
           wakeLoop();
         }
       },
-      { threshold: 0.05 }
+      { threshold: 0.01 }
     );
     intersectionObserver.observe(stageEl);
 
@@ -407,19 +466,26 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
       gl2.flush();
       const poll = () => {
         if (disposed) {
+          pendingTimeoutId = null;
           if (sync) gl2.deleteSync(sync);
           return;
         }
-        if (sync && gl2.clientWaitSync(sync, 0, 0) === gl2.TIMEOUT_EXPIRED) {
+        if (sync && gl2.getSyncParameter(sync, gl2.SYNC_STATUS) === gl2.UNSIGNALED) {
           pendingTimeoutId = setTimeout(poll, 4);
         } else {
-          pendingTimeoutId = null;
           if (sync) gl2.deleteSync(sync);
-          if (isVisibleRef.current && isTabActiveRef.current) {
-            rafId = requestAnimationFrame(cb);
-          } else {
+          if (!isVisibleRef.current || !isTabActiveRef.current) {
+            pendingTimeoutId = null;
             rafId = 0;
+            return;
           }
+          // Cede ~80ms após software rasterization para manter ponteiro/OrbitControls/UI fluidos
+          pendingTimeoutId = setTimeout(() => {
+            pendingTimeoutId = null;
+            if (!disposed && isVisibleRef.current && isTabActiveRef.current) {
+              rafId = requestAnimationFrame(cb);
+            }
+          }, 80);
         }
       };
       pendingTimeoutId = setTimeout(poll, 0);
@@ -429,86 +495,99 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
       rafId = 0;
       if (disposed || !isVisibleRef.current || !isTabActiveRef.current) return;
 
-      const dtMs = Math.min(Math.max(now - lastTime, 0), 100);
-      lastTime = now;
+      isRenderingFrame = true;
+      try {
+        const dtMs = Math.min(Math.max(now - lastTime, 0), 120);
+        lastTime = now;
 
-      const isActiveMotion = isPlayingRef.current || desiredCameraRef.current.active;
-      const shouldRender = isActiveMotion || dirtyFramesRef.current > 0;
+        const isActiveMotion = isPlayingRef.current || desiredCameraRef.current.active;
+        const shouldRender = isActiveMotion || dirtyFramesRef.current > 0;
 
-      if (!shouldRender) {
-        return;
-      }
+        if (!shouldRender) {
+          return;
+        }
 
-      if (!isActiveMotion && dirtyFramesRef.current > 0) {
-        dirtyFramesRef.current -= 1;
-      }
+        if (!isActiveMotion && dirtyFramesRef.current > 0) {
+          dirtyFramesRef.current -= 1;
+        }
 
-      if (isPlayingRef.current) {
-        const cycleMs = slowModeRef.current ? 6800 : 3900;
-        progressRef.current = (progressRef.current + dtMs / cycleMs) % 1;
-      }
+        if (isPlayingRef.current) {
+          const cycleMs = slowModeRef.current ? 6800 : 3900;
+          progressRef.current = (progressRef.current + dtMs / cycleMs) % 1;
+        }
 
-      const p = progressRef.current;
-      const isBlinking = p > 0.44 && p < 0.47;
-      const rawPose = sampleSignPose(itemIdRef.current, p);
-      const solvedPose = stepHandPhysics(
-        physicsRef.current,
-        rawPose,
-        isPlayingRef.current ? dtMs / 1000 : 1 / 60,
-        itemIdRef.current
-      );
+        const p = progressRef.current;
+        const isBlinking = p > 0.44 && p < 0.47;
+        const rawPose = sampleSignPose(itemIdRef.current, p);
+        const solvedPose = stepHandPhysics(
+          physicsRef.current,
+          rawPose,
+          isPlayingRef.current ? dtMs / 1000 : 1 / 60,
+          itemIdRef.current
+        );
 
-      if (viewModeRef.current === '3d' && bundle) {
-        bundle.rig.applyPose(solvedPose, isBlinking, showTrajectoryRef.current, {
-          physicsSolved: true,
-        });
+        if (viewModeRef.current === '3d' && bundle) {
+          bundle.rig.applyPose(solvedPose, isBlinking, showTrajectoryRef.current, {
+            physicsSolved: true,
+          });
 
-        if (desiredCameraRef.current.active) {
-          const alpha = Math.min(1, Math.max(dtMs, 16) * 0.0085);
-          bundle.camera.position.lerp(desiredCameraRef.current.pos, alpha);
-          bundle.controls.target.lerp(desiredCameraRef.current.target, alpha);
-          if (
-            bundle.camera.position.distanceTo(desiredCameraRef.current.pos) < 0.004 &&
-            bundle.controls.target.distanceTo(desiredCameraRef.current.target) < 0.004
-          ) {
-            desiredCameraRef.current.active = false;
+          if (desiredCameraRef.current.active) {
+            const alpha = Math.min(1, Math.max(dtMs, 16) * 0.0085);
+            bundle.camera.position.lerp(desiredCameraRef.current.pos, alpha);
+            bundle.controls.target.lerp(desiredCameraRef.current.target, alpha);
+            if (
+              bundle.camera.position.distanceTo(desiredCameraRef.current.pos) < 0.003 &&
+              bundle.controls.target.distanceTo(desiredCameraRef.current.target) < 0.003
+            ) {
+              bundle.camera.position.copy(desiredCameraRef.current.pos);
+              bundle.controls.target.copy(desiredCameraRef.current.target);
+              desiredCameraRef.current.active = false;
+            }
+            // Limpa inércia de arrasto anterior durante transição de preset
+            bundle.controls.enableDamping = false;
+            bundle.controls.update();
+            bundle.controls.enableDamping = !bundle.isSoftwareGl;
+          } else {
+            bundle.controls.update();
+          }
+
+          bundle.renderer.render(bundle.scene, bundle.camera);
+        } else if (viewModeRef.current === '2d' && canvas2dRef.current) {
+          const c2d = canvas2dRef.current;
+          const ctx = c2d.getContext('2d');
+          if (ctx) {
+            const { w, h } = stageSizeRef.current;
+            const dpr2d = c2d.width / Math.max(1, w);
+            ctx.setTransform(dpr2d, 0, 0, dpr2d, 0, 0);
+            renderSign2D(
+              ctx,
+              w,
+              h,
+              solvedPose,
+              isBlinking,
+              showTrajectoryRef.current,
+              cameraPresetRef.current
+            );
           }
         }
 
-        bundle.controls.update();
-        bundle.renderer.render(bundle.scene, bundle.camera);
-      } else if (viewModeRef.current === '2d' && canvas2dRef.current) {
-        const c2d = canvas2dRef.current;
-        const ctx = c2d.getContext('2d');
-        if (ctx) {
-          const { w, h } = stageSizeRef.current;
-          const dpr2d = c2d.width / Math.max(1, w);
-          ctx.setTransform(dpr2d, 0, 0, dpr2d, 0, 0);
-          renderSign2D(
-            ctx,
-            w,
-            h,
-            solvedPose,
-            isBlinking,
-            showTrajectoryRef.current,
-            cameraPresetRef.current
-          );
+        if (progressBarRef.current) {
+          progressBarRef.current.style.width = `${Math.round(p * 100)}%`;
         }
-      }
-
-      if (progressBarRef.current) {
-        progressBarRef.current.style.width = `${Math.round(p * 100)}%`;
-      }
-      if (now - lastUiSync > 80) {
-        lastUiSync = now;
-        if (stepIdxRef.current !== solvedPose.stepIdx) {
-          stepIdxRef.current = solvedPose.stepIdx;
-          setActiveStepIdx(solvedPose.stepIdx);
+        if (now - lastUiSync > 80) {
+          lastUiSync = now;
+          if (stepIdxRef.current !== solvedPose.stepIdx) {
+            stepIdxRef.current = solvedPose.stepIdx;
+            setActiveStepIdx(solvedPose.stepIdx);
+            onStepChangeRef.current?.(solvedPose.stepIdx);
+          }
+          if (legendRef.current !== solvedPose.fingerLegend) {
+            legendRef.current = solvedPose.fingerLegend;
+            setFingerLegend(solvedPose.fingerLegend);
+          }
         }
-        if (legendRef.current !== solvedPose.fingerLegend) {
-          legendRef.current = solvedPose.fingerLegend;
-          setFingerLegend(solvedPose.fingerLegend);
-        }
+      } finally {
+        isRenderingFrame = false;
       }
 
       scheduleNextFrame();
@@ -557,6 +636,7 @@ export function SignMotionPlayer({ item, hideLabelSpoiler = false }: SignMotionP
     progressRef.current = targetProgress;
     stepIdxRef.current = idx;
     setActiveStepIdx(idx);
+    onStepChangeRef.current?.(idx);
     const pose = sampleSignPose(item.id, targetProgress);
     resetHandPhysics(physicsRef.current, pose, item.id);
     dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 6);
