@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { handleTabListKeyDown } from '../utils/tablistKeyboard';
 import {
   Activity,
   AlertTriangle,
@@ -309,9 +310,15 @@ export function SignIdentificationActivity({
             className="flex flex-wrap items-center gap-1 rounded-lg bg-[var(--es-bg)] p-1 border border-[var(--es-border)]"
           >
             <button
+              id="sinais-tab-desafio"
               type="button"
               role="tab"
               aria-selected={mode === 'desafio'}
+              aria-controls="sinais-panel-desafio"
+              tabIndex={mode === 'desafio' ? 0 : -1}
+              onKeyDown={(e) =>
+                handleTabListKeyDown(e, ['desafio', 'alfabeto', 'guia'] as const, 'desafio', setMode)
+              }
               onClick={() => setMode('desafio')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 mode === 'desafio'
@@ -323,9 +330,15 @@ export function SignIdentificationActivity({
               <span>Desafio 3D ({items.length})</span>
             </button>
             <button
+              id="sinais-tab-alfabeto"
               type="button"
               role="tab"
               aria-selected={mode === 'alfabeto'}
+              aria-controls="sinais-panel-alfabeto"
+              tabIndex={mode === 'alfabeto' ? 0 : -1}
+              onKeyDown={(e) =>
+                handleTabListKeyDown(e, ['desafio', 'alfabeto', 'guia'] as const, 'alfabeto', setMode)
+              }
               onClick={() => setMode('alfabeto')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 mode === 'alfabeto'
@@ -337,9 +350,15 @@ export function SignIdentificationActivity({
               <span>Alfabeto A–Z (26)</span>
             </button>
             <button
+              id="sinais-tab-guia"
               type="button"
               role="tab"
               aria-selected={mode === 'guia'}
+              aria-controls="sinais-panel-guia"
+              tabIndex={mode === 'guia' ? 0 : -1}
+              onKeyDown={(e) =>
+                handleTabListKeyDown(e, ['desafio', 'alfabeto', 'guia'] as const, 'guia', setMode)
+              }
               onClick={() => setMode('guia')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 mode === 'guia'
@@ -365,7 +384,12 @@ export function SignIdentificationActivity({
 
       {/* ABA 1: DESAFIO 3D DOS SINAIS */}
       {mode === 'desafio' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.12fr_1fr] items-start">
+        <div
+          id="sinais-panel-desafio"
+          role="tabpanel"
+          aria-labelledby="sinais-tab-desafio"
+          className="grid grid-cols-1 gap-6 lg:grid-cols-[1.12fr_1fr] items-start"
+        >
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[var(--es-muted)] tabular-nums">
               <span>
@@ -577,7 +601,12 @@ export function SignIdentificationActivity({
 
       {/* ABA 2: ALFABETO MANUAL A-Z */}
       {mode === 'alfabeto' && (
-        <div className="space-y-5">
+        <div
+          id="sinais-panel-alfabeto"
+          role="tabpanel"
+          aria-labelledby="sinais-tab-alfabeto"
+          className="space-y-5"
+        >
           {/* Subcontroles + legenda do alfabeto */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] p-3.5">
             <div className="space-y-0.5">
@@ -894,7 +923,12 @@ export function SignIdentificationActivity({
 
       {/* ABA 3: GUIA DE ESTUDO 3D + VIDEOS */}
       {mode === 'guia' && (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <div
+          id="sinais-panel-guia"
+          role="tabpanel"
+          aria-labelledby="sinais-tab-guia"
+          className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3"
+        >
           {items.map((item) => {
             const isExpanded = selectedGuideId === item.id;
             const is3dActive = resolvedGuide3dId === item.id;

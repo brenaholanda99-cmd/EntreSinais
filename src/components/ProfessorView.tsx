@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { handleTabListKeyDown } from '../utils/tablistKeyboard';
 import {
   AlertTriangle,
   BarChart3,
@@ -576,9 +577,20 @@ export function ProfessorView({
         className="no-print flex flex-wrap gap-1.5 border-b border-[var(--es-border)] pb-3"
       >
         <button
+          id="prof-tab-planos"
           type="button"
           role="tab"
           aria-selected={activeTab === 'planos'}
+          aria-controls="prof-panel-planos"
+          tabIndex={activeTab === 'planos' ? 0 : -1}
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              ['planos', 'desempenho', 'editor', 'conta'] as const,
+              'planos',
+              setActiveTab
+            )
+          }
           onClick={() => setActiveTab('planos')}
           className={`rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
             activeTab === 'planos'
@@ -589,9 +601,20 @@ export function ProfessorView({
           Meus Planos de Aula ({planos.length})
         </button>
         <button
+          id="prof-tab-desempenho"
           type="button"
           role="tab"
           aria-selected={activeTab === 'desempenho'}
+          aria-controls="prof-panel-desempenho"
+          tabIndex={activeTab === 'desempenho' ? 0 : -1}
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              ['planos', 'desempenho', 'editor', 'conta'] as const,
+              'desempenho',
+              setActiveTab
+            )
+          }
           onClick={() => setActiveTab('desempenho')}
           className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
             activeTab === 'desempenho'
@@ -603,9 +626,20 @@ export function ProfessorView({
           <span>Desempenho e Dúvidas ({studentProgressList.length})</span>
         </button>
         <button
+          id="prof-tab-editor"
           type="button"
           role="tab"
           aria-selected={activeTab === 'editor'}
+          aria-controls="prof-panel-editor"
+          tabIndex={activeTab === 'editor' ? 0 : -1}
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              ['planos', 'desempenho', 'editor', 'conta'] as const,
+              'editor',
+              setActiveTab
+            )
+          }
           onClick={() => setActiveTab('editor')}
           className={`rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
             activeTab === 'editor'
@@ -616,9 +650,20 @@ export function ProfessorView({
           {editingId ? 'Editar Plano' : 'Criar Plano'}
         </button>
         <button
+          id="prof-tab-conta"
           type="button"
           role="tab"
           aria-selected={activeTab === 'conta'}
+          aria-controls="prof-panel-conta"
+          tabIndex={activeTab === 'conta' ? 0 : -1}
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              ['planos', 'desempenho', 'editor', 'conta'] as const,
+              'conta',
+              setActiveTab
+            )
+          }
           onClick={() => setActiveTab('conta')}
           className={`rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
             activeTab === 'conta'
@@ -632,7 +677,12 @@ export function ProfessorView({
 
       {/* Aba 1: Lista de Planos */}
       {activeTab === 'planos' && (
-        <div className="space-y-4">
+        <div
+          id="prof-panel-planos"
+          role="tabpanel"
+          aria-labelledby="prof-tab-planos"
+          className="space-y-4"
+        >
           <div className="no-print flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-[var(--es-muted)]">
               Abra as videoaulas de apoio antes da aula ou projete diretamente na lousa digital.
@@ -870,7 +920,12 @@ export function ProfessorView({
 
       {/* Aba 2: Desempenho e Duvidas dos Estudantes */}
       {activeTab === 'desempenho' && (
-        <div className="space-y-6">
+        <div
+          id="prof-panel-desempenho"
+          role="tabpanel"
+          aria-labelledby="prof-tab-desempenho"
+          className="space-y-6"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-extrabold text-[var(--es-blue-dark)]">
@@ -1139,6 +1194,9 @@ export function ProfessorView({
       {/* Aba 3: Editor de Plano */}
       {activeTab === 'editor' && (
         <form
+          id="prof-panel-editor"
+          role="tabpanel"
+          aria-labelledby="prof-tab-editor"
           onSubmit={handleSubmitPlan}
           className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-4"
         >
@@ -1362,7 +1420,12 @@ export function ProfessorView({
 
       {/* Aba 3: Conta Docente Demo */}
       {activeTab === 'conta' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div
+          id="prof-panel-conta"
+          role="tabpanel"
+          aria-labelledby="prof-tab-conta"
+          className="grid grid-cols-1 gap-6 lg:grid-cols-2"
+        >
           <form
             onSubmit={(e) => {
               e.preventDefault();

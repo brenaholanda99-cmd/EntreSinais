@@ -1,4 +1,5 @@
 import { Suspense, lazy, useState } from 'react';
+import { handleTabListKeyDown } from '../utils/tablistKeyboard';
 import {
   BookOpen,
   CheckCircle2,
@@ -29,6 +30,7 @@ interface VisitorPreviewViewProps {
 }
 
 type PreviewTab = 'aula' | 'questionario' | 'fontes';
+const PREVIEW_TABS: readonly PreviewTab[] = ['aula', 'questionario', 'fontes'];
 
 export function VisitorPreviewView({ onRequestLogin }: VisitorPreviewViewProps) {
   const [activeTab, setActiveTab] = useState<PreviewTab>('aula');
@@ -87,9 +89,13 @@ export function VisitorPreviewView({ onRequestLogin }: VisitorPreviewViewProps) 
         className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-1.5"
       >
         <button
+          id="previa-tab-aula"
           type="button"
           role="tab"
           aria-selected={activeTab === 'aula'}
+          aria-controls="previa-panel-aula"
+          tabIndex={activeTab === 'aula' ? 0 : -1}
+          onKeyDown={(e) => handleTabListKeyDown(e, PREVIEW_TABS, 'aula', setActiveTab)}
           onClick={() => setActiveTab('aula')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'aula'
@@ -102,9 +108,13 @@ export function VisitorPreviewView({ onRequestLogin }: VisitorPreviewViewProps) 
         </button>
 
         <button
+          id="previa-tab-questionario"
           type="button"
           role="tab"
           aria-selected={activeTab === 'questionario'}
+          aria-controls="previa-panel-questionario"
+          tabIndex={activeTab === 'questionario' ? 0 : -1}
+          onKeyDown={(e) => handleTabListKeyDown(e, PREVIEW_TABS, 'questionario', setActiveTab)}
           onClick={() => setActiveTab('questionario')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'questionario'
@@ -117,9 +127,13 @@ export function VisitorPreviewView({ onRequestLogin }: VisitorPreviewViewProps) 
         </button>
 
         <button
+          id="previa-tab-fontes"
           type="button"
           role="tab"
           aria-selected={activeTab === 'fontes'}
+          aria-controls="previa-panel-fontes"
+          tabIndex={activeTab === 'fontes' ? 0 : -1}
+          onKeyDown={(e) => handleTabListKeyDown(e, PREVIEW_TABS, 'fontes', setActiveTab)}
           onClick={() => setActiveTab('fontes')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'fontes'
@@ -134,7 +148,12 @@ export function VisitorPreviewView({ onRequestLogin }: VisitorPreviewViewProps) 
 
       {/* Aba 1: Prévia de Aula Demonstrativa + Ementa dos Conteúdos */}
       {activeTab === 'aula' && (
-        <div className="space-y-8">
+        <div
+          id="previa-panel-aula"
+          role="tabpanel"
+          aria-labelledby="previa-tab-aula"
+          className="space-y-8"
+        >
           <article className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-7 space-y-6">
             <div className="space-y-1.5 border-b border-[var(--es-border)] pb-4">
               <p className="text-xs font-semibold text-[var(--es-muted)]">
@@ -285,7 +304,12 @@ export function VisitorPreviewView({ onRequestLogin }: VisitorPreviewViewProps) 
 
       {/* Aba 2: Prévia Interativa do Questionário */}
       {activeTab === 'questionario' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.35fr_0.9fr] items-start">
+        <div
+          id="previa-panel-questionario"
+          role="tabpanel"
+          aria-labelledby="previa-tab-questionario"
+          className="grid grid-cols-1 gap-6 lg:grid-cols-[1.35fr_0.9fr] items-start"
+        >
           <article className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-7 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--es-border)] pb-4">
               <div>
@@ -466,15 +490,21 @@ export function VisitorPreviewView({ onRequestLogin }: VisitorPreviewViewProps) 
 
       {/* Aba 3: Base de Dados, Referências e Fontes */}
       {activeTab === 'fontes' && (
-        <Suspense
-          fallback={
-            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 text-sm font-semibold text-[var(--es-muted)]">
-              Carregando catálogo de fontes...
-            </div>
-          }
+        <div
+          id="previa-panel-fontes"
+          role="tabpanel"
+          aria-labelledby="previa-tab-fontes"
         >
-          <SourcesCatalogSection />
-        </Suspense>
+          <Suspense
+            fallback={
+              <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 text-sm font-semibold text-[var(--es-muted)]">
+                Carregando catálogo de fontes...
+              </div>
+            }
+          >
+            <SourcesCatalogSection />
+          </Suspense>
+        </div>
       )}
     </section>
   );
