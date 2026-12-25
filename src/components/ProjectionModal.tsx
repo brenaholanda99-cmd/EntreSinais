@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ExternalLink, Maximize2, Video, X } from 'lucide-react';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import type { ProjectionPayload } from '../types/entresinais';
 import { buildYouTubeEmbedUrl } from '../utils/youtube';
 
@@ -13,6 +14,21 @@ export function ProjectionModal({ payload, onClose }: ProjectionModalProps) {
   const [showVideoMode, setShowVideoMode] = useState(false);
   const [selectedVideoIdx, setSelectedVideoIdx] = useState(0);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  const handleClose = useCallback(() => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    onClose();
+  }, [onClose]);
+
+  useFocusTrap({
+    isOpen: Boolean(payload),
+    containerRef: dialogRef,
+    onClose: handleClose,
+  });
+
   useEffect(() => {
     setStepIndex(0);
     setShowVideoMode(false);
@@ -24,12 +40,7 @@ export function ProjectionModal({ payload, onClose }: ProjectionModalProps) {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-          document.exitFullscreen().catch(() => {});
-        }
-        onClose();
-      } else if (!showVideoMode) {
+      if (!showVideoMode) {
         if (e.key === 'ArrowRight' && stepIndex < payload.slides.length - 1) {
           setStepIndex((i) => i + 1);
         } else if (e.key === 'ArrowLeft' && stepIndex > 0) {
@@ -42,19 +53,12 @@ export function ProjectionModal({ payload, onClose }: ProjectionModalProps) {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [payload, stepIndex, showVideoMode, onClose]);
+  }, [payload, stepIndex, showVideoMode]);
 
   if (!payload) return null;
 
   const hasVideos = payload.videos.length > 0;
   const activeVideo = hasVideos ? payload.videos[selectedVideoIdx] || payload.videos[0] : null;
-
-  const handleClose = () => {
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    }
-    onClose();
-  };
 
   const handleToggleFullscreen = () => {
     const el = document.getElementById('es-projection-overlay');
@@ -67,6 +71,8 @@ export function ProjectionModal({ payload, onClose }: ProjectionModalProps) {
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       id="es-projection-overlay"
       role="dialog"
       aria-modal="true"

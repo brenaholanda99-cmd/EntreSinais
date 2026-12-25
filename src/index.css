@@ -107,6 +107,19 @@ body.reduce-motion *::after {
   scroll-behavior: auto !important;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  html:has(body:not(.allow-motion)) {
+    scroll-behavior: auto !important;
+  }
+  body:not(.allow-motion) *,
+  body:not(.allow-motion) *::before,
+  body:not(.allow-motion) *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 :focus-visible {
   outline: 3px solid var(--es-amber);
   outline-offset: 2px;

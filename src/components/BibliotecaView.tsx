@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, MonitorPlay, Plus, Search, Video, X } from 'lucide-react';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import type { LibraryItem, ProjectionPayload, YouTubeVideoRef } from '../types/entresinais';
 import { buildYouTubeWatchUrl, extractYouTubeId } from '../utils/youtube';
 import { YouTubeVideoCard } from './YouTubeVideoCard';
@@ -46,19 +47,21 @@ export function BibliotecaView({
   const [videoFormError, setVideoFormError] = useState('');
   const [submittingVideo, setSubmittingVideo] = useState(false);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeModal = useCallback(() => setSelectedItemId(null), []);
+
+  useFocusTrap({
+    isOpen: Boolean(selectedItemId),
+    containerRef: dialogRef,
+    onClose: closeModal,
+  });
+
   useEffect(() => {
     if (!selectedItemId) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setSelectedItemId(null);
-      }
-    };
-    window.addEventListener('keydown', handleKey);
     return () => {
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', handleKey);
     };
   }, [selectedItemId]);
 
@@ -355,11 +358,13 @@ export function BibliotecaView({
       {/* Modal de Detalhes + Player do YouTube + Vinculação de Vídeo Customizado */}
       {selectedItem && (
         <div
+          ref={dialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-bib-titulo"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setSelectedItemId(null);
+            if (e.target === e.currentTarget) closeModal();
           }}
           className="fixed inset-0 z-40 flex items-center justify-center bg-[#0F2742]/70 p-4"
         >

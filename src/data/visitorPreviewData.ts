@@ -1,4 +1,6 @@
 import type { QuizQuestion, SchoolStage, YouTubeVideoRef } from '../types/entresinais';
+import { LIBRAS_ALPHABET_ENTRIES } from './alphabetData';
+import { BIBLIOTECA_INICIAL, SIGN_PRACTICE_ITEMS } from './initialData';
 
 export interface VisitorCurriculumSummary {
   id: string;
@@ -9,6 +11,18 @@ export interface VisitorCurriculumSummary {
   fontePrincipal: string;
 }
 
+export interface SourceVideoReference {
+  sinalOuTema: string;
+  canal?: string;
+  url: string;
+}
+
+export interface SourceAlphabetVideoReference {
+  letra: string;
+  titulo: string;
+  url: string;
+}
+
 export interface SourceReferenceItem {
   id: string;
   categoria: 'Legislação' | 'Acervo Audiovisual' | 'Base Linguística' | 'Governança de Dados';
@@ -17,6 +31,23 @@ export interface SourceReferenceItem {
   descricao: string;
   usoNoApp: string;
   url?: string;
+  videosReferencia?: SourceVideoReference[];
+  alfabetoVideos?: SourceAlphabetVideoReference[];
+}
+
+const BIBLIOTECA_VIDEOS_MAP = new Map<string, YouTubeVideoRef>(
+  BIBLIOTECA_INICIAL.flatMap((item) => item.videos.map((video) => [video.id, video] as const))
+);
+
+function pickLibraryVideoRefs(ids: string[], includeChannel = false): SourceVideoReference[] {
+  return ids
+    .map((id) => BIBLIOTECA_VIDEOS_MAP.get(id))
+    .filter((video): video is YouTubeVideoRef => Boolean(video))
+    .map((video) => ({
+      sinalOuTema: video.titulo,
+      canal: includeChannel ? video.canal : undefined,
+      url: video.url,
+    }));
 }
 
 export const VISITOR_DEMO_VIDEO: YouTubeVideoRef = {
@@ -173,6 +204,38 @@ export const CONTENT_SOURCES_CATALOG: SourceReferenceItem[] = [
     url: 'https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14191.htm',
   },
   {
+    id: 'src-incluir-sinais',
+    categoria: 'Acervo Audiovisual',
+    titulo: 'Incluir Tecnologia — Vídeos de Referência dos Sinais em Libras e Alfabeto Manual (A–Z)',
+    autorOuOrgao: 'Incluir Tecnologia (@incluirtecnologia)',
+    descricao:
+      'Vídeos demonstrativos frame a frame utilizados como referência direta para a postura das mãos, pontos de articulação, movimentos e expressões dos sinais em Libras e da datilologia (A–Z) na plataforma.',
+    usoNoApp:
+      'Base visual direta dos 9 sinais práticos modelados em 3D (Bom dia, Boa tarde, Boa noite, Desculpa, Tudo bem?, Obrigado(a), Por favor, Escola/Estudar e Ajuda/Ajudar) e das 26 letras do Alfabeto Manual.',
+    url: 'https://www.youtube.com/@incluirtecnologia',
+    videosReferencia: SIGN_PRACTICE_ITEMS.flatMap((sign) =>
+      sign.videoApoio
+        ? [
+            {
+              sinalOuTema: sign.sinalNome,
+              url: sign.videoApoio.url,
+            },
+          ]
+        : []
+    ),
+    alfabetoVideos: LIBRAS_ALPHABET_ENTRIES.flatMap((entry) =>
+      entry.item.videoApoio
+        ? [
+            {
+              letra: entry.letter,
+              titulo: entry.item.videoApoio.titulo,
+              url: entry.item.videoApoio.url,
+            },
+          ]
+        : []
+    ),
+  },
+  {
     id: 'src-tv-ines',
     categoria: 'Acervo Audiovisual',
     titulo: 'TV INES — Série "A Vida em Libras" e Curso Básico / Abecedário',
@@ -182,6 +245,16 @@ export const CONTENT_SOURCES_CATALOG: SourceReferenceItem[] = [
     usoNoApp:
       'Videoaulas integradas às disciplinas de Apresentações, Ambiente Escolar, Português, Matemática, História e Artes.',
     url: 'https://www.youtube.com/@TVINES',
+    videosReferencia: pickLibraryVideoRefs([
+      'nSuysTxvGJA',
+      '_j-gkWhJs7w',
+      'Y_SiGWPqH9o',
+      'GLsORSmyqiY',
+      'ZDKIGpKWhQQ',
+      '8_cnbg_SUwE',
+      'kcVHHBQh7hM',
+      'RnjF9VEy7jw',
+    ]),
   },
   {
     id: 'src-mathlibras',
@@ -192,6 +265,7 @@ export const CONTENT_SOURCES_CATALOG: SourceReferenceItem[] = [
       'Projeto acadêmico de extensão e pesquisa que produz objetos educacionais digitais bilíngues (Libras/Português) para o ensino de Matemática.',
     usoNoApp: 'Videoaula de apoio e base visual do módulo de frações e proporções espaciais.',
     url: 'https://www.youtube.com/watch?v=UPp4JeiDJls',
+    videosReferencia: pickLibraryVideoRefs(['UPp4JeiDJls']),
   },
   {
     id: 'src-ifsc-cecierj',
@@ -202,17 +276,22 @@ export const CONTENT_SOURCES_CATALOG: SourceReferenceItem[] = [
       'Materiais bilíngues voltados ao vocabulário científico de Biologia e organização celular com sinalização clara e esquemas gráficos.',
     usoNoApp: 'Apoio audiovisual ao plano modelo "A Célula como Sistema Visual" em Ciências.',
     url: 'https://www.youtube.com/watch?v=lEXb5bva3eg',
+    videosReferencia: pickLibraryVideoRefs(['lEXb5bva3eg', '1wAJXgetOzw'], true),
   },
   {
     id: 'src-educarecife-handtalk',
     categoria: 'Acervo Audiovisual',
-    titulo: 'Incluir Tecnologia, EducaRecife, Neto Libras, Hand Talk e Aldemir & Roseane Lima',
+    titulo: 'EducaRecife, Neto Libras, Hand Talk e Aldemir & Roseane Lima',
     autorOuOrgao: 'Redes públicas e produtores educacionais de Libras',
     descricao:
-      'Vídeos de referência de saudações cotidianas (incluindo "Libras - Bom dia"), geografia do território brasileiro e poesia visual surda, servindo de base direta para a modelagem 3D dos sinais.',
+      'Videoaulas de saudações cotidianas em contexto escolar, geografia do território brasileiro e poesia visual surda utilizadas nos módulos temáticos.',
     usoNoApp:
-      'Base para o modelo 3D de demonstração e os roteiros iniciais de acolhida escolar, variação regional e cultura surda.',
-    url: 'https://www.youtube.com/watch?v=0Blw0JGc59I',
+      'Apoio audiovisual aos roteiros de acolhida escolar, variação regional e cultura surda.',
+    url: 'https://www.youtube.com/watch?v=R5ey_vJOrm0',
+    videosReferencia: pickLibraryVideoRefs(
+      ['R5ey_vJOrm0', 't4h8M9FX0YA', 'a4kRR5QowuQ', 'jyTobbA52qA'],
+      true
+    ),
   },
   {
     id: 'src-dicionario-ines',

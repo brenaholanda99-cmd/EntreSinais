@@ -968,6 +968,11 @@ export function sampleSignPose(signId: string, rawProgress: number): SignPoseSam
       handQuat: qFromHandAxes([0.22, 0.36, 0.91], [-0.12, 0.94, -0.32]),
       handShape: HAND_OPEN_SPREAD,
     };
+    const bomToTardeMid: ArmPoseTarget = {
+      wristPos: [-0.11, 1.35, 0.29],
+      handQuat: qFromHandAxes([0.12, 0.78, 0.6], [0.86, 0.38, -0.32]),
+      handShape: HAND_FLAT_THUMB_OUT,
+    };
     const tardeStart: ArmPoseTarget = {
       wristPos: [-0.165, 1.38, 0.24],
       handQuat: qFromHandAxes([0.04, 0.98, 0.18], [0.06, -0.12, 0.99]),
@@ -1002,7 +1007,14 @@ export function sampleSignPose(signId: string, rawProgress: number): SignPoseSam
       };
     }
 
-    const prepT = t < 0.25 ? lerpArm(bomEnd, tardeStart, easeInOut(t / 0.25)) : lerpArm(tardeStart, tardeEnd, easeInOut((t - 0.25) / 0.75));
+    let prepT: ArmPoseTarget;
+    if (t < 0.14) {
+      prepT = lerpArm(bomEnd, bomToTardeMid, easeInOut(t / 0.14));
+    } else if (t < 0.28) {
+      prepT = lerpArm(bomToTardeMid, tardeStart, easeInOut((t - 0.14) / 0.14));
+    } else {
+      prepT = lerpArm(tardeStart, tardeEnd, easeInOut((t - 0.28) / 0.72));
+    }
     return {
       stepIdx,
       localT: t,

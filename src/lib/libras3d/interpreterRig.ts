@@ -319,7 +319,7 @@ function solveArmIK(arm: ArmRig, target: ArmPoseTarget) {
 }
 
 /**
- * Constrói a personagem feminina intérprete em 3D inspirada na Maya (Hand Talk):
+ * Constrói a personagem feminina intérprete em 3D, um avatar original do EntreSinais:
  * mulher negra de cabelos crespos curtos, óculos arredondados modernos, sorriso acolhedor
  * e blusa clara de alto contraste para destacar com nitidez as mãos e os dedos em frente ao tronco.
  */

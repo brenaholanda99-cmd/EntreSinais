@@ -89,9 +89,7 @@ export function SignMotionPlayer({
   const progressBarRef = useRef<HTMLDivElement | null>(null);
 
   const [viewMode, setViewMode] = useState<ViewMode>('3d');
-  const [isPlaying, setIsPlaying] = useState(
-    () => !document.body.classList.contains('reduce-motion')
-  );
+  const [isPlaying, setIsPlaying] = useState(true);
   const [slowMode, setSlowMode] = useState(false);
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('geral');
   const [showTrajectory, setShowTrajectory] = useState(true);
@@ -165,7 +163,7 @@ export function SignMotionPlayer({
     if (progressBarRef.current) {
       progressBarRef.current.style.width = '0%';
     }
-    setIsPlaying(!document.body.classList.contains('reduce-motion'));
+    setIsPlaying(true);
   }, [item.id]);
 
   // Atualiza alvo suave de câmera (funciona em 3D e 2D simultaneamente)

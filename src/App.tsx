@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { MotionConfig } from 'motion/react';
 import {
   CheckCircle2,
   Clock,
@@ -107,26 +108,71 @@ const PREFS_KEY = 'entresinais_prefs_v1';
 interface DisplayPrefs {
   fontScale: number;
   highContrast: boolean;
-  reduceMotion: boolean;
+  reduceMotionOverride: boolean | null;
   darkMode: boolean;
+}
+
+function getSystemPrefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 function loadDisplayPrefs(): DisplayPrefs {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<DisplayPrefs>;
+      const parsed = JSON.parse(raw) as Partial<DisplayPrefs> & { reduceMotion?: boolean };
+      let reduceMotionOverride: boolean | null = null;
+      if (typeof parsed.reduceMotionOverride === 'boolean') {
+        reduceMotionOverride = parsed.reduceMotionOverride;
+      } else if (parsed.reduceMotionOverride === null) {
+        reduceMotionOverride = null;
+      } else if (parsed.reduceMotion === true) {
+        reduceMotionOverride = true;
+      }
       return {
         fontScale: typeof parsed.fontScale === 'number' ? parsed.fontScale : 1,
         highContrast: Boolean(parsed.highContrast),
-        reduceMotion: Boolean(parsed.reduceMotion),
+        reduceMotionOverride,
         darkMode: Boolean(parsed.darkMode),
       };
     }
   } catch {
     // Ignora falha de leitura local
   }
-  return { fontScale: 1, highContrast: false, reduceMotion: false, darkMode: false };
+  return { fontScale: 1, highContrast: false, reduceMotionOverride: null, darkMode: false };
+}
+
+const VIEW_IDS: readonly ViewId[] = [
+  'inicio',
+  'previa',
+  'biblioteca',
+  'professor',
+  'estudante',
+  'escola',
+  'sobre',
+];
+
+const VISITOR_PUBLIC_VIEWS: readonly ViewId[] = ['inicio', 'previa', 'sobre'];
+
+function parseViewFromHash(hash: string): ViewId | null {
+  const cleaned = hash.replace(/^#/, '').trim().toLowerCase();
+  if (!cleaned) return null;
+  return VIEW_IDS.find((id) => id === cleaned) ?? null;
+}
+
+function syncLocationHash(view: ViewId | null, mode: 'push' | 'replace' = 'push'): void {
+  if (typeof window === 'undefined') return;
+  const targetHash = view ? `#${view}` : '';
+  if (window.location.hash === targetHash) return;
+  const nextUrl = `${window.location.pathname}${window.location.search}${targetHash}`;
+  if (mode === 'replace') {
+    window.history.replaceState(null, '', nextUrl);
+  } else {
+    window.history.pushState(null, '', nextUrl);
+  }
 }
 
 const LAST_STATUS_KEY_PREFIX = 'entresinais_last_status_';
@@ -214,7 +260,15 @@ export default function App() {
   const [initialPrefs] = useState<DisplayPrefs>(() => loadDisplayPrefs());
   const [fontScale, setFontScale] = useState(initialPrefs.fontScale);
   const [highContrast, setHighContrast] = useState(initialPrefs.highContrast);
-  const [reduceMotion, setReduceMotion] = useState(initialPrefs.reduceMotion);
+  const [reduceMotionOverride, setReduceMotionOverride] = useState<boolean | null>(
+    initialPrefs.reduceMotionOverride
+  );
+  const [systemReduceMotion, setSystemReduceMotion] = useState<boolean>(() =>
+    getSystemPrefersReducedMotion()
+  );
+  const reduceMotion = reduceMotionOverride ?? systemReduceMotion;
+  const motionReducedSetting: 'user' | 'always' | 'never' =
+    reduceMotionOverride === null ? 'user' : reduceMotionOverride ? 'always' : 'never';
   const [darkMode, setDarkMode] = useState(initialPrefs.darkMode);
 
   const [draftFromLibrary, setDraftFromLibrary] = useState<LibraryItem | null>(null);
@@ -228,6 +282,9 @@ export default function App() {
   const previousStatusRef = useRef<AccountStatus | null>(null);
   const visitorModeRef = useRef(visitorMode);
   visitorModeRef.current = visitorMode;
+  const initialHashAppliedRef = useRef(false);
+  const reduceMotionRef = useRef(reduceMotion);
+  reduceMotionRef.current = reduceMotion;
   const manualLoginActiveRef = useRef(false);
   const accountUnsubRef = useRef<(() => void) | null>(null);
   const workspaceRequestIdRef = useRef(0);
@@ -443,8 +500,10 @@ export default function App() {
         if (nextAcc.status === 'autorizado' && nextAcc.role !== 'pendente') {
           void loadAuthorizedWorkspace(nextAcc, true);
           if (!visitorModeRef.current) {
+            const nextView = ROLE_DEFAULT_VIEW[nextAcc.role];
             setShowWelcomeScreen(false);
-            setActiveView(ROLE_DEFAULT_VIEW[nextAcc.role]);
+            setActiveView(nextView);
+            syncLocationHash(nextView, 'replace');
           }
         } else if (nextAcc.status === 'recusado' || nextAcc.status === 'suspenso') {
           loadedWorkspaceKeyRef.current = null;
@@ -469,15 +528,24 @@ export default function App() {
   }, [authReady, liveAccountUid, loadAuthorizedWorkspace, notifyStatusTransition, showToast]);
 
   useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const handleChange = (e: MediaQueryListEvent) => setSystemReduceMotion(e.matches);
+    setSystemReduceMotion(mq.matches);
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
+
+  useEffect(() => {
     try {
       localStorage.setItem(
         PREFS_KEY,
-        JSON.stringify({ fontScale, highContrast, reduceMotion, darkMode })
+        JSON.stringify({ fontScale, highContrast, reduceMotion, reduceMotionOverride, darkMode })
       );
     } catch {
       // Ignora erro de modo privado restrito
     }
-  }, [fontScale, highContrast, reduceMotion, darkMode]);
+  }, [fontScale, highContrast, reduceMotion, reduceMotionOverride, darkMode]);
 
   useEffect(() => {
     document.documentElement.style.setProperty('--font-scale', fontScale.toFixed(2));
@@ -493,7 +561,8 @@ export default function App() {
 
   useEffect(() => {
     document.body.classList.toggle('reduce-motion', reduceMotion);
-  }, [reduceMotion]);
+    document.body.classList.toggle('allow-motion', reduceMotionOverride === false);
+  }, [reduceMotion, reduceMotionOverride]);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -523,22 +592,114 @@ export default function App() {
     return ['inicio', 'previa', 'sobre'];
   }, [effectiveRole, activityConfig.bibliotecaLiberadaParaAlunos]);
 
+  const openWelcomeScreen = useCallback(() => {
+    setShowWelcomeScreen(true);
+    setMobileNavOpen(false);
+    syncLocationHash(null, 'push');
+  }, []);
+
   const navigateTo = useCallback(
     (view: ViewId) => {
       const target = allowedViews.includes(view) ? view : allowedViews[0];
+      setShowWelcomeScreen(false);
       setActiveView(target);
+      syncLocationHash(target, 'push');
       setMobileNavOpen(false);
       window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
     },
     [allowedViews, reduceMotion]
   );
 
+  // Restore view from initial URL hash once authentication state is resolved
+  useEffect(() => {
+    if (!authReady || initialHashAppliedRef.current) return;
+    initialHashAppliedRef.current = true;
+
+    const rawHash = window.location.hash;
+    if (!rawHash || rawHash === '#') return;
+
+    const hashView = parseViewFromHash(rawHash);
+    if (!hashView) return;
+
+    const isAuthorized = Boolean(account && account.status === 'autorizado' && account.role !== 'pendente');
+    if (isAuthorized) {
+      if (allowedViews.includes(hashView)) {
+        setShowWelcomeScreen(false);
+        setActiveView(hashView);
+      } else {
+        const fallback = allowedViews[0];
+        setShowWelcomeScreen(false);
+        setActiveView(fallback);
+        syncLocationHash(fallback, 'replace');
+      }
+      return;
+    }
+
+    if (VISITOR_PUBLIC_VIEWS.includes(hashView)) {
+      setVisitorMode(true);
+      setShowWelcomeScreen(false);
+      setActiveView(hashView);
+    } else {
+      syncLocationHash(null, 'replace');
+    }
+  }, [authReady, account, allowedViews]);
+
+  // Synchronize section state with browser Back/Forward navigation and manual hash edits
+  useEffect(() => {
+    if (!authReady) return;
+
+    const syncFromLocationHash = () => {
+      const rawHash = window.location.hash;
+      if (!rawHash || rawHash === '#') {
+        setShowWelcomeScreen(true);
+        setMobileNavOpen(false);
+        return;
+      }
+
+      const hashView = parseViewFromHash(rawHash);
+      // Ignore anchor links such as #conteudo-principal
+      if (!hashView) return;
+
+      if (allowedViews.includes(hashView)) {
+        setShowWelcomeScreen(false);
+        setActiveView(hashView);
+        setMobileNavOpen(false);
+        window.scrollTo({ top: 0, behavior: reduceMotionRef.current ? 'auto' : 'smooth' });
+        return;
+      }
+
+      const isAuthorized = Boolean(account && account.status === 'autorizado' && account.role !== 'pendente');
+      if (!isAuthorized && VISITOR_PUBLIC_VIEWS.includes(hashView)) {
+        setVisitorMode(true);
+        setShowWelcomeScreen(false);
+        setActiveView(hashView);
+        setMobileNavOpen(false);
+        window.scrollTo({ top: 0, behavior: reduceMotionRef.current ? 'auto' : 'smooth' });
+        return;
+      }
+
+      const fallback = allowedViews[0];
+      setActiveView(fallback);
+      syncLocationHash(fallback, 'replace');
+    };
+
+    window.addEventListener('popstate', syncFromLocationHash);
+    window.addEventListener('hashchange', syncFromLocationHash);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocationHash);
+      window.removeEventListener('hashchange', syncFromLocationHash);
+    };
+  }, [authReady, account, allowedViews]);
+
   // Ensure activeView always remains within allowedViews if role/config changes
   useEffect(() => {
+    if (!authReady || !initialHashAppliedRef.current || showWelcomeScreen) return;
     if (!allowedViews.includes(activeView)) {
-      setActiveView(allowedViews[0]);
+      const fallback = allowedViews[0];
+      setActiveView(fallback);
+      syncLocationHash(fallback, 'replace');
     }
-  }, [allowedViews, activeView]);
+  }, [authReady, showWelcomeScreen, allowedViews, activeView]);
 
   const handleGoogleLogin = async (intendedPortal: 'gestor' | 'docente_discente') => {
     setAuthError('');
@@ -578,8 +739,10 @@ export default function App() {
         );
       }
 
+      const nextView = ROLE_DEFAULT_VIEW[synced.role];
       setShowWelcomeScreen(false);
-      setActiveView(ROLE_DEFAULT_VIEW[synced.role]);
+      setActiveView(nextView);
+      syncLocationHash(nextView, 'push');
       showToast(`Acesso autorizado como ${ROLE_LABELS[synced.role]}.`);
     } catch (err) {
       const code = (err as { code?: string })?.code;
@@ -598,7 +761,9 @@ export default function App() {
     setShowWelcomeScreen(false);
     if (account.status === 'autorizado' && account.role !== 'pendente') {
       await loadAuthorizedWorkspace(account);
-      setActiveView(ROLE_DEFAULT_VIEW[account.role]);
+      const nextView = ROLE_DEFAULT_VIEW[account.role];
+      setActiveView(nextView);
+      syncLocationHash(nextView, 'push');
     }
   };
 
@@ -606,6 +771,7 @@ export default function App() {
     setVisitorMode(true);
     setShowWelcomeScreen(false);
     setActiveView('inicio');
+    syncLocationHash('inicio', 'push');
   };
 
   const handleSignOut = async () => {
@@ -631,6 +797,7 @@ export default function App() {
       setAccessDecisionNotice(null);
       setShowWelcomeScreen(true);
       setActiveView('inicio');
+      syncLocationHash(null, 'replace');
       showToast('Sessão encerrada com segurança.');
     } catch (err) {
       showToast(formatActionError(err));
@@ -650,7 +817,9 @@ export default function App() {
       if (synced.status === 'autorizado' && synced.role !== 'pendente') {
         notifyStatusTransition(prevStatus || 'pendente', synced);
         await loadAuthorizedWorkspace(synced, true);
-        setActiveView(ROLE_DEFAULT_VIEW[synced.role]);
+        const nextView = ROLE_DEFAULT_VIEW[synced.role];
+        setActiveView(nextView);
+        syncLocationHash(nextView, 'replace');
       } else if (synced.status === 'recusado') {
         notifyStatusTransition(prevStatus || 'pendente', synced);
       } else {
@@ -1159,32 +1328,37 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--es-bg)] text-[var(--es-text)] p-6">
-        <p className="text-sm font-bold text-[var(--es-blue-dark)]">
-          Verificando credenciais e permissões de acesso...
-        </p>
-      </div>
+      <MotionConfig reducedMotion={motionReducedSetting}>
+        <div className="min-h-screen flex items-center justify-center bg-[var(--es-bg)] text-[var(--es-text)] p-6">
+          <p className="text-sm font-bold text-[var(--es-blue-dark)]">
+            Verificando credenciais e permissões de acesso...
+          </p>
+        </div>
+      </MotionConfig>
     );
   }
 
   if (showWelcomeScreen) {
     return (
-      <WelcomeProfileScreen
-        authLoading={authLoading}
-        authError={authError}
-        currentAccount={account}
-        decisionNotice={accessDecisionNotice}
-        onDismissNotice={() => setAccessDecisionNotice(null)}
-        onGoogleLogin={handleGoogleLogin}
-        onEnterAuthorizedApp={handleEnterAuthorizedApp}
-        onContinueAsVisitor={handleContinueAsVisitor}
-        onOpenAbout={() => {
-          setVisitorMode(true);
-          setShowWelcomeScreen(false);
-          setActiveView('sobre');
-        }}
-        onSignOut={handleSignOut}
-      />
+      <MotionConfig reducedMotion={motionReducedSetting}>
+        <WelcomeProfileScreen
+          authLoading={authLoading}
+          authError={authError}
+          currentAccount={account}
+          decisionNotice={accessDecisionNotice}
+          onDismissNotice={() => setAccessDecisionNotice(null)}
+          onGoogleLogin={handleGoogleLogin}
+          onEnterAuthorizedApp={handleEnterAuthorizedApp}
+          onContinueAsVisitor={handleContinueAsVisitor}
+          onOpenAbout={() => {
+            setVisitorMode(true);
+            setShowWelcomeScreen(false);
+            setActiveView('sobre');
+            syncLocationHash('sobre', 'push');
+          }}
+          onSignOut={handleSignOut}
+        />
+      </MotionConfig>
     );
   }
 
@@ -1201,7 +1375,8 @@ export default function App() {
     const isRejected = account.status === 'recusado';
     const isBlockedOrRejected = isSuspended || isRejected;
     return (
-      <div className="min-h-screen flex flex-col justify-between bg-[var(--es-bg)] text-[var(--es-text)] p-6">
+      <MotionConfig reducedMotion={motionReducedSetting}>
+        <div className="min-h-screen flex flex-col justify-between bg-[var(--es-bg)] text-[var(--es-text)] p-6">
         <div className="mx-auto my-auto w-full max-w-lg rounded-2xl border border-[var(--es-border)] bg-[var(--es-surface)] p-6 sm:p-8 space-y-5 shadow-md">
           <div className="flex items-center gap-3">
             {isBlockedOrRejected ? (
@@ -1258,12 +1433,14 @@ export default function App() {
             </button>
           </div>
         </div>
-      </div>
+        </div>
+      </MotionConfig>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--es-bg)] text-[var(--es-text)]">
+    <MotionConfig reducedMotion={motionReducedSetting}>
+      <div className="min-h-screen flex flex-col bg-[var(--es-bg)] text-[var(--es-text)]">
       <a
         href="#conteudo-principal"
         className="sr-only focus:not-sr-only focus:fixed focus:left-0 focus:top-0 focus:z-50 focus:rounded-br-lg focus:bg-[var(--es-amber)] focus:px-5 focus:py-3 focus:font-bold focus:text-[#1C314B]"
@@ -1348,7 +1525,7 @@ export default function App() {
             ) : (
               <button
                 type="button"
-                onClick={() => setShowWelcomeScreen(true)}
+                onClick={openWelcomeScreen}
                 className="hidden sm:inline-flex items-center rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 Entrar com Google
@@ -1425,7 +1602,7 @@ export default function App() {
             </span>
             <button
               type="button"
-              onClick={() => setShowWelcomeScreen(true)}
+              onClick={openWelcomeScreen}
               className="font-semibold text-[var(--es-blue-dark)] hover:underline cursor-pointer whitespace-nowrap"
             >
               Tela inicial
@@ -1506,7 +1683,7 @@ export default function App() {
             <button
               type="button"
               aria-pressed={reduceMotion}
-              onClick={() => setReduceMotion((v) => !v)}
+              onClick={() => setReduceMotionOverride(!reduceMotion)}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 reduceMotion
                   ? 'border-[var(--es-amber)] bg-[var(--es-amber)] text-[#1C314B]'
@@ -1672,7 +1849,7 @@ export default function App() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setShowWelcomeScreen(true)}
+                          onClick={openWelcomeScreen}
                           className="inline-flex items-center gap-2 rounded-lg border border-white/50 px-5 py-2.5 text-sm font-bold text-white hover:bg-white/15 transition-colors cursor-pointer whitespace-nowrap"
                         >
                           <Lock className="h-4 w-4" aria-hidden="true" />
@@ -1870,7 +2047,7 @@ export default function App() {
           }
         >
           {activeView === 'previa' && allowedViews.includes('previa') && (
-            <VisitorPreviewView onRequestLogin={() => setShowWelcomeScreen(true)} />
+            <VisitorPreviewView onRequestLogin={openWelcomeScreen} />
           )}
 
           {activeView === 'biblioteca' && allowedViews.includes('biblioteca') && (
@@ -2079,7 +2256,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setShowWelcomeScreen(true)}
+                onClick={openWelcomeScreen}
                 className="text-xs font-semibold hover:underline cursor-pointer"
               >
                 Portal de entrada
@@ -2116,6 +2293,7 @@ export default function App() {
           {toastMessage}
         </div>
       )}
-    </div>
+      </div>
+    </MotionConfig>
   );
 }
