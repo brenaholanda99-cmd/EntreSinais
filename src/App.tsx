@@ -13,6 +13,7 @@ import {
   PlayCircle,
   RefreshCw,
   ShieldAlert,
+  SlidersHorizontal,
   Sun,
   UserRound,
   X,
@@ -21,6 +22,7 @@ import {
   type AccessDecisionNotice,
   WelcomeProfileScreen,
 } from './components/WelcomeProfileScreen';
+import { readLibraryFavorites, writeLibraryFavorites } from './utils/libraryFavorites';
 
 const BibliotecaView = lazy(() =>
   import('./components/BibliotecaView').then((m) => ({ default: m.BibliotecaView }))
@@ -249,6 +251,9 @@ export default function App() {
   const [customLibraryVideos, setCustomLibraryVideos] = useState<
     Record<string, YouTubeVideoRef[]>
   >({});
+  const [libraryFavoriteIds, setLibraryFavoriteIds] = useState<string[]>(() =>
+    readLibraryFavorites(undefined)
+  );
   const [escola, setEscola] = useState<SchoolState>(() => createInitialState().escola);
   const [userAccounts, setUserAccounts] = useState<UserAccount[]>([]);
   const [roleAssignments, setRoleAssignments] = useState<RoleAssignment[]>([]);
@@ -270,6 +275,7 @@ export default function App() {
   const motionReducedSetting: 'user' | 'always' | 'never' =
     reduceMotionOverride === null ? 'user' : reduceMotionOverride ? 'always' : 'never';
   const [darkMode, setDarkMode] = useState(initialPrefs.darkMode);
+  const [a11yMenuOpen, setA11yMenuOpen] = useState(false);
 
   const [draftFromLibrary, setDraftFromLibrary] = useState<LibraryItem | null>(null);
   const [projectionPayload, setProjectionPayload] = useState<ProjectionPayload | null>(null);
@@ -279,7 +285,31 @@ export default function App() {
     null
   );
 
+  const a11yMenuRef = useRef<HTMLDivElement | null>(null);
   const previousStatusRef = useRef<AccountStatus | null>(null);
+
+  useEffect(() => {
+    if (!a11yMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (a11yMenuRef.current && !a11yMenuRef.current.contains(e.target as Node)) {
+        setA11yMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setA11yMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [a11yMenuOpen]);
+
+  const activeA11yCount =
+    (Math.abs(fontScale - 1) >= 0.02 ? 1 : 0) +
+    (highContrast ? 1 : 0) +
+    (reduceMotionOverride !== null ? 1 : 0);
   const visitorModeRef = useRef(visitorMode);
   visitorModeRef.current = visitorMode;
   const initialHashAppliedRef = useRef(false);
@@ -569,6 +599,23 @@ export default function App() {
     const timer = window.setTimeout(() => setToastMessage(''), 3400);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
+
+  useEffect(() => {
+    setLibraryFavoriteIds(readLibraryFavorites(account?.uid));
+  }, [account?.uid]);
+
+  const handleToggleLibraryFavorite = useCallback(
+    (itemId: string) => {
+      setLibraryFavoriteIds((prev) => {
+        const exists = prev.includes(itemId);
+        const next = exists ? prev.filter((id) => id !== itemId) : [...prev, itemId];
+        writeLibraryFavorites(account?.uid, next);
+        showToast(exists ? 'Removido dos favoritos da Biblioteca.' : 'Salvo nos favoritos da Biblioteca!');
+        return next;
+      });
+    },
+    [account?.uid, showToast]
+  );
 
   const effectiveRole: UserRole = useMemo(() => {
     if (visitorMode || !account || account.status !== 'autorizado' || account.role === 'pendente') {
@@ -895,7 +942,12 @@ export default function App() {
       setPlanos((prev) =>
         prev.map((p) =>
           p.id === planId
-            ? { ...p, liberadaParaAlunos: liberada, autorizadoPor: liberada ? authorName : '' }
+            ? {
+                ...p,
+                liberadaParaAlunos: liberada,
+                autorizadoPor: liberada ? authorName : '',
+                updatedAtIso: new Date().toISOString(),
+              }
             : p
         )
       );
@@ -1450,7 +1502,7 @@ export default function App() {
 
       {/* Cabeçalho — Contrato estrito de 3 zonas */}
       <header className="no-print sticky top-0 z-30 border-b border-[var(--es-border)] bg-[var(--es-surface)]">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-4 py-3.5">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-4 py-2.5">
           {/* Zona 1: Wordmark */}
           <button
             type="button"
@@ -1588,142 +1640,181 @@ export default function App() {
         )}
       </header>
 
-      {/* Barra limpa de exibição, tema e acessibilidade */}
+      {/* Faixa compacta de sessão e controles rápidos */}
       <div className="no-print border-b border-[var(--es-border)] bg-[var(--es-bg)]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2 text-[var(--es-muted)]">
-            <UserRound className="h-3.5 w-3.5 text-[var(--es-blue-dark)]" aria-hidden="true" />
-            <span>
-              Acesso: <strong className="text-[var(--es-text)]">{ROLE_LABELS[effectiveRole]}</strong>
-              {account && effectiveRole !== 'visitante' ? ` (${account.email})` : ''}
+        <div className="relative mx-auto flex max-w-6xl flex-col gap-1.5 px-4 py-1.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+          <div className="flex min-w-0 items-center gap-1.5 text-[var(--es-muted)]">
+            <UserRound className="h-3.5 w-3.5 text-[var(--es-blue-dark)] shrink-0" aria-hidden="true" />
+            <span className="min-w-0 truncate">
+              <strong className="text-[var(--es-text)]">{ROLE_LABELS[effectiveRole]}</strong>
+              {account && effectiveRole !== 'visitante' ? ` · ${account.email}` : ''}
             </span>
-            <span aria-hidden="true" className="text-[var(--es-border)]">
-              ·
-            </span>
-            <button
-              type="button"
-              onClick={openWelcomeScreen}
-              className="font-semibold text-[var(--es-blue-dark)] hover:underline cursor-pointer whitespace-nowrap"
-            >
-              Tela inicial
-            </button>
-            {account && (
-              <>
-                <span aria-hidden="true" className="text-[var(--es-border)]">
-                  ·
-                </span>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="font-semibold text-[var(--es-danger-text)] hover:underline cursor-pointer whitespace-nowrap"
-                >
-                  Sair
-                </button>
-              </>
-            )}
           </div>
 
-          <div
-            role="region"
-            aria-label="Controles de exibição e acessibilidade"
-            className="flex flex-wrap items-center gap-2"
-          >
-            {/* Tamanho do texto */}
-            <div
-              role="group"
-              aria-label="Tamanho da letra"
-              className="inline-flex items-center rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] p-0.5"
-            >
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end sm:gap-3 shrink-0">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setFontScale((s) => Math.max(0.88, Number((s - 0.08).toFixed(2))))}
-                aria-label="Diminuir tamanho da letra"
-                className="rounded-md px-2 py-1 font-bold text-[var(--es-text)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer"
+                onClick={openWelcomeScreen}
+                className="font-semibold text-[var(--es-blue-dark)] hover:underline cursor-pointer whitespace-nowrap"
               >
-                A-
+                Tela inicial
               </button>
-              <button
-                type="button"
-                onClick={() => setFontScale(1)}
-                aria-label="Tamanho padrão da letra"
-                className={`rounded-md px-2 py-1 font-bold transition-colors cursor-pointer ${
-                  Math.abs(fontScale - 1) < 0.02
-                    ? 'bg-[var(--es-blue-soft)] text-[var(--es-blue-dark)]'
-                    : 'text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
-                }`}
-              >
-                A
-              </button>
-              <button
-                type="button"
-                onClick={() => setFontScale((s) => Math.min(1.24, Number((s + 0.08).toFixed(2))))}
-                aria-label="Aumentar tamanho da letra"
-                className="rounded-md px-2 py-1 font-bold text-[var(--es-text)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer"
-              >
-                A+
-              </button>
-            </div>
-
-            {/* Alto contraste */}
-            <button
-              type="button"
-              aria-pressed={highContrast}
-              onClick={() => setHighContrast((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                highContrast
-                  ? 'border-[var(--es-amber)] bg-[var(--es-amber)] text-[#1C314B]'
-                  : 'border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
-              }`}
-            >
-              <Contrast className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Alto contraste</span>
-            </button>
-
-            {/* Reduzir animações */}
-            <button
-              type="button"
-              aria-pressed={reduceMotion}
-              onClick={() => setReduceMotionOverride(!reduceMotion)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                reduceMotion
-                  ? 'border-[var(--es-amber)] bg-[var(--es-amber)] text-[#1C314B]'
-                  : 'border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
-              }`}
-            >
-              <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Reduzir animações</span>
-            </button>
-
-            {/* Modo claro / escuro */}
-            <button
-              type="button"
-              aria-pressed={darkMode}
-              onClick={() => setDarkMode((v) => !v)}
-              aria-label={darkMode ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                darkMode
-                  ? 'border-[var(--es-blue)] bg-[var(--es-blue-soft)] text-[var(--es-blue-dark)]'
-                  : 'border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
-              }`}
-            >
-              {darkMode ? (
+              {account && (
                 <>
-                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Modo claro</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Modo escuro</span>
+                  <span aria-hidden="true" className="text-[var(--es-border)]">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="font-semibold text-[var(--es-danger-text)] hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    Sair
+                  </button>
                 </>
               )}
-            </button>
+            </div>
+
+            <div
+              role="region"
+              aria-label="Controles de exibição e acessibilidade"
+              className="flex items-center gap-1.5 shrink-0"
+            >
+              {/* Botão rápido de tema */}
+              <button
+                type="button"
+                aria-pressed={darkMode}
+                onClick={() => setDarkMode((v) => !v)}
+                aria-label={darkMode ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2 py-1 font-semibold text-[var(--es-text)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {darkMode ? (
+                  <>
+                    <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">Claro</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">Escuro</span>
+                  </>
+                )}
+              </button>
+
+              {/* Menu compacto de acessibilidade */}
+              <div ref={a11yMenuRef} className="sm:relative">
+                <button
+                  type="button"
+                  aria-expanded={a11yMenuOpen}
+                  aria-controls="a11y-popover"
+                  onClick={() => setA11yMenuOpen((o) => !o)}
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 sm:px-2.5 font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    a11yMenuOpen || activeA11yCount > 0
+                      ? 'border-[var(--es-blue)] bg-[var(--es-blue-soft)] text-[var(--es-blue-dark)]'
+                      : 'border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    Acessibilidade{activeA11yCount > 0 ? ` (${activeA11yCount})` : ''}
+                  </span>
+                </button>
+
+                {a11yMenuOpen && (
+                  <div
+                    id="a11y-popover"
+                    role="dialog"
+                    aria-label="Opções de acessibilidade"
+                    className="absolute left-4 right-4 top-full z-40 mt-1.5 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-3 shadow-lg space-y-2.5 sm:left-auto sm:right-0 sm:mt-2 sm:w-64"
+                  >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[var(--es-blue-dark)]">
+                      Tamanho do texto
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Tamanho da letra"
+                      className="inline-flex items-center rounded-md border border-[var(--es-border)] bg-[var(--es-bg)] p-0.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFontScale((s) => Math.max(0.88, Number((s - 0.08).toFixed(2))))
+                        }
+                        aria-label="Diminuir tamanho da letra"
+                        className="rounded px-2 py-0.5 font-bold text-[var(--es-text)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+                      >
+                        A-
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFontScale(1)}
+                        aria-label="Tamanho padrão da letra"
+                        className={`rounded px-2 py-0.5 font-bold cursor-pointer ${
+                          Math.abs(fontScale - 1) < 0.02
+                            ? 'bg-[var(--es-blue-soft)] text-[var(--es-blue-dark)]'
+                            : 'text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+                        }`}
+                      >
+                        A
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFontScale((s) => Math.min(1.24, Number((s + 0.08).toFixed(2))))
+                        }
+                        aria-label="Aumentar tamanho da letra"
+                        className="rounded px-2 py-0.5 font-bold text-[var(--es-text)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+                      >
+                        A+
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-pressed={highContrast}
+                    onClick={() => setHighContrast((v) => !v)}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                      highContrast
+                        ? 'border-[var(--es-amber)] bg-[var(--es-amber)] text-[#1C314B]'
+                        : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Contrast className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Alto contraste</span>
+                    </span>
+                    <span className="font-bold">{highContrast ? 'Ativo' : 'Desl.'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={reduceMotion}
+                    onClick={() => setReduceMotionOverride(!reduceMotion)}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                      reduceMotion
+                        ? 'border-[var(--es-amber)] bg-[var(--es-amber)] text-[#1C314B]'
+                        : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Reduzir animações</span>
+                    </span>
+                    <span className="font-bold">{reduceMotion ? 'Ativo' : 'Desl.'}</span>
+                  </button>
+                </div>
+              )}
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
       {/* Conteúdo Principal */}
-      <main id="conteudo-principal" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+      <main id="conteudo-principal" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
         {accessDecisionNotice && (
           <div
             role="status"
@@ -1780,34 +1871,27 @@ export default function App() {
         )}
 
         {activeView === 'inicio' && (
-          <div className="space-y-10">
-            {/* Hero */}
+          <div className="space-y-8">
+            {/* Hero enxuto */}
             <section
               aria-labelledby="titulo-inicio"
-              className="rounded-2xl bg-gradient-to-br from-[#1D4F83] via-[#2868A9] to-[#256F5B] p-6 sm:p-10 text-white shadow-lg"
+              className="rounded-2xl bg-gradient-to-br from-[#1D4F83] via-[#2868A9] to-[#256F5B] p-6 sm:p-8 text-white"
             >
-              <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1.45fr_1fr] items-stretch">
-                <div className="flex flex-col justify-between space-y-5">
-                  <div className="space-y-4">
-                    <p className="text-xs font-bold tracking-wide text-[#F0B85C]">
-                      Iniciativa de Extensão Universitária · Ensino Fundamental e Médio
-                    </p>
-                    <h1
-                      id="titulo-inicio"
-                      className="text-3xl sm:text-4xl font-extrabold leading-tight [text-wrap:balance]"
-                    >
-                      Libras integrada ao dia a dia das disciplinas escolares.
-                    </h1>
-                    <p className="text-base sm:text-lg font-semibold text-[#F0B85C]">
-                      &ldquo;Diferentes formas de aprender. Um mundo de possibilidades para
-                      comunicar.&rdquo;
-                    </p>
-                    <p className="text-sm sm:text-base text-white/90 max-w-2xl leading-relaxed">
-                      O <strong>EntreSinais</strong> apoia escolas públicas e privadas a trabalhar a
-                      Libras de maneira transversal, com acesso controlado por perfil e liberação
-                      prévia das atividades pelos docentes.
-                    </p>
-                  </div>
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.55fr_1fr] items-center">
+                <div className="space-y-4">
+                  <p className="text-xs font-semibold text-[#F0B85C]">
+                    Extensão Universitária · Educação Básica
+                  </p>
+                  <h1
+                    id="titulo-inicio"
+                    className="text-2xl sm:text-4xl font-extrabold leading-tight [text-wrap:balance]"
+                  >
+                    Libras integrada ao dia a dia das disciplinas escolares.
+                  </h1>
+                  <p className="text-sm sm:text-base text-white/90 max-w-xl leading-relaxed">
+                    Apoio transversal para escolas, com acesso por perfil e liberação prévia das
+                    atividades pelos professores.
+                  </p>
 
                   <div className="flex flex-wrap items-center gap-3 pt-1">
                     {effectiveRole === 'professor' || effectiveRole === 'gestor' ? (
@@ -1815,15 +1899,15 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => navigateTo('biblioteca')}
-                          className="inline-flex items-center gap-2 rounded-lg bg-[#F0B85C] px-5 py-2.5 text-sm font-bold text-[#1C314B] hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center gap-2 rounded-lg bg-[#F0B85C] px-4 py-2 text-sm font-bold text-[#1C314B] hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
                         >
                           <PlayCircle className="h-4 w-4" aria-hidden="true" />
-                          <span>Explorar Biblioteca e Vídeos</span>
+                          <span>Explorar Biblioteca</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => navigateTo('professor')}
-                          className="rounded-lg border border-white/50 px-5 py-2.5 text-sm font-bold text-white hover:bg-white/15 transition-colors cursor-pointer whitespace-nowrap"
+                          className="rounded-lg border border-white/45 px-4 py-2 text-sm font-bold text-white hover:bg-white/15 transition-colors cursor-pointer whitespace-nowrap"
                         >
                           Área do Professor
                         </button>
@@ -1832,25 +1916,25 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => navigateTo('estudante')}
-                        className="inline-flex items-center gap-2 rounded-lg bg-[#F0B85C] px-5 py-2.5 text-sm font-bold text-[#1C314B] hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#F0B85C] px-4 py-2 text-sm font-bold text-[#1C314B] hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
                       >
                         <PlayCircle className="h-4 w-4" aria-hidden="true" />
-                        <span>Abrir Minhas Atividades Liberadas</span>
+                        <span>Abrir Minhas Atividades</span>
                       </button>
                     ) : (
                       <>
                         <button
                           type="button"
                           onClick={() => navigateTo('previa')}
-                          className="inline-flex items-center gap-2 rounded-lg bg-[#F0B85C] px-5 py-2.5 text-sm font-bold text-[#1C314B] hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center gap-2 rounded-lg bg-[#F0B85C] px-4 py-2 text-sm font-bold text-[#1C314B] hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
                         >
                           <PlayCircle className="h-4 w-4" aria-hidden="true" />
-                          <span>Ver Prévia (Aula, Quiz e Fontes)</span>
+                          <span>Ver Prévia</span>
                         </button>
                         <button
                           type="button"
                           onClick={openWelcomeScreen}
-                          className="inline-flex items-center gap-2 rounded-lg border border-white/50 px-5 py-2.5 text-sm font-bold text-white hover:bg-white/15 transition-colors cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center gap-2 rounded-lg border border-white/45 px-4 py-2 text-sm font-bold text-white hover:bg-white/15 transition-colors cursor-pointer whitespace-nowrap"
                         >
                           <Lock className="h-4 w-4" aria-hidden="true" />
                           <span>Entrar com Conta Escolar</span>
@@ -1861,84 +1945,67 @@ export default function App() {
                 </div>
 
                 <aside
-                  aria-label="Compromisso linguístico e pedagógico"
-                  className="rounded-xl border border-white/25 bg-white/10 p-6 flex flex-col justify-center space-y-3"
+                  aria-label="Princípios da Libras"
+                  className="border-t border-white/20 pt-5 lg:border-t-0 lg:border-l lg:pl-7 lg:pt-0 space-y-2.5"
                 >
-                  <h2 className="text-base font-extrabold text-[#F0B85C]">
-                    Libras é língua com gramática própria
-                  </h2>
-                  <ul className="space-y-2.5 text-sm text-white/95 leading-relaxed list-disc pl-5">
-                    <li>
-                      <strong>Não é português sinalizado:</strong> rejeitamos a tradução palavra por
-                      palavra na ordem do português.
-                    </li>
-                    <li>
-                      <strong>Viso-espacial:</strong> valorizamos parâmetros como configuração de
-                      mão, movimento, orientação e expressões não-manuais.
-                    </li>
-                    <li>
-                      <strong>Controle pedagógico:</strong> o Gestor designa os perfis e o Professor
-                      autoriza quando cada atividade é aberta aos estudantes.
-                    </li>
+                  <p className="text-sm font-bold text-[#F0B85C]">
+                    Libras com gramática própria
+                  </p>
+                  <ul className="space-y-2 text-xs sm:text-sm text-white/90 leading-relaxed list-disc pl-4">
+                    <li>Sem português sinalizado.</li>
+                    <li>Parâmetros viso-espaciais e expressões não manuais.</li>
+                    <li>Perfis e liberações controlados pela escola.</li>
                   </ul>
                 </aside>
               </div>
             </section>
 
             {/* Acesso rápido aos espaços permitidos */}
-            <section aria-labelledby="titulo-espacos" className="space-y-5">
-              <div>
-                <h2
-                  id="titulo-espacos"
-                  className="text-xl sm:text-2xl font-extrabold text-[var(--es-blue-dark)]"
-                >
-                  Espaços disponíveis no seu perfil
-                </h2>
-                <p className="mt-1 text-sm text-[var(--es-muted)]">
-                  Os módulos exibidos respeitam a autorização atribuída pelo Gestor Escolar e pelos
-                  professores.
-                </p>
-              </div>
+            <section aria-labelledby="titulo-espacos" className="space-y-4">
+              <h2
+                id="titulo-espacos"
+                className="text-lg sm:text-xl font-extrabold text-[var(--es-blue-dark)]"
+              >
+                Acesso rápido
+              </h2>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
                 {allowedViews.includes('biblioteca') && (
-                  <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5">
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold text-[var(--es-blue)]">Apoio Docente</p>
+                  <article className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4">
+                    <div className="space-y-1">
+                      <p className="text-[11px] font-semibold text-[var(--es-blue)]">Apoio docente</p>
                       <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
                         Biblioteca de Conteúdos
                       </h3>
-                      <p className="text-sm text-[var(--es-muted)]">
-                        Atividades por disciplina com contexto de uso, gramática da Libras e
-                        videoaulas do YouTube integradas.
+                      <p className="text-xs sm:text-sm text-[var(--es-muted)]">
+                        Atividades por disciplina com videoaulas do YouTube integradas.
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => navigateTo('biblioteca')}
-                      className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
+                      className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
                     >
-                      Acessar Biblioteca
+                      Abrir Biblioteca
                     </button>
                   </article>
                 )}
 
                 {allowedViews.includes('professor') && (
-                  <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5">
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold text-[var(--es-green)]">Docentes</p>
+                  <article className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4">
+                    <div className="space-y-1">
+                      <p className="text-[11px] font-semibold text-[var(--es-green)]">Docentes</p>
                       <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
                         Área do Professor
                       </h3>
-                      <p className="text-sm text-[var(--es-muted)]">
-                        Crie planos de aula, controle quais atividades estão liberadas para os
-                        alunos e projete roteiros em tela cheia.
+                      <p className="text-xs sm:text-sm text-[var(--es-muted)]">
+                        Planos de aula, liberações, dúvidas da turma e projeção em sala.
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => navigateTo('professor')}
-                      className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
+                      className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
                     >
                       Ir para Área do Professor
                     </button>
@@ -1946,21 +2013,20 @@ export default function App() {
                 )}
 
                 {allowedViews.includes('estudante') && (
-                  <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5">
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold text-[var(--es-amber-text)]">Discentes</p>
+                  <article className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4">
+                    <div className="space-y-1">
+                      <p className="text-[11px] font-semibold text-[var(--es-amber-text)]">Discentes</p>
                       <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
-                        Atividades e Quizzes
+                        Atividades e Prática 3D
                       </h3>
-                      <p className="text-sm text-[var(--es-muted)]">
-                        Acesse apenas as atividades, quizzes e práticas visuais de sinais já
-                        liberados pelo seu professor.
+                      <p className="text-xs sm:text-sm text-[var(--es-muted)]">
+                        Aulas liberadas, alfabeto A–Z, soletrador de nomes e quiz.
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => navigateTo('estudante')}
-                      className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
+                      className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
                     >
                       Abrir Atividades
                     </button>
@@ -1968,70 +2034,65 @@ export default function App() {
                 )}
 
                 {allowedViews.includes('escola') && (
-                  <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5">
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold text-[var(--es-blue)]">
-                        Gestor Escolar
-                      </p>
+                  <article className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4">
+                    <div className="space-y-1">
+                      <p className="text-[11px] font-semibold text-[var(--es-blue)]">Gestor escolar</p>
                       <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
-                        Escola & Designação de Perfis
+                        Escola & Perfis
                       </h3>
-                      <p className="text-sm text-[var(--es-muted)]">
-                        Designe quem é Professor ou Estudante, aprove contas pendentes e gerencie
-                        turmas.
+                      <p className="text-xs sm:text-sm text-[var(--es-muted)]">
+                        Aprovação de contas, pré-autorizações em lote e turmas.
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => navigateTo('escola')}
-                      className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
+                      className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
                     >
-                      Gerenciar Acessos e Turmas
+                      Gerenciar Escola
                     </button>
                   </article>
                 )}
 
                 {allowedViews.includes('previa') && (
-                  <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-blue)] bg-[var(--es-surface)] p-5">
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold text-[var(--es-amber-text)]">
-                        Amostra Pública
+                  <article className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--es-blue)] bg-[var(--es-surface)] p-4">
+                    <div className="space-y-1">
+                      <p className="text-[11px] font-semibold text-[var(--es-amber-text)]">
+                        Amostra pública
                       </p>
                       <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
-                        Prévia de Aula, Quiz e Fontes
+                        Prévia de Aula e Quiz
                       </h3>
-                      <p className="text-sm text-[var(--es-muted)]">
-                        Veja um roteiro modelo com sinal animado, teste questões demonstrativas e
-                        consulte a base de dados do projeto.
+                      <p className="text-xs sm:text-sm text-[var(--es-muted)]">
+                        Explore uma aula modelo, quiz demonstrativo e referências.
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => navigateTo('previa')}
-                      className="rounded-lg bg-[var(--es-btn-blue)] px-3.5 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer self-start"
+                      className="rounded-lg bg-[var(--es-btn-blue)] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer self-start"
                     >
                       Explorar Prévia
                     </button>
                   </article>
                 )}
 
-                <article className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5">
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold text-[var(--es-green)]">Institucional</p>
+                <article className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4">
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-semibold text-[var(--es-green)]">Institucional</p>
                     <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
-                      Sobre e Base de Dados
+                      Sobre e Fontes
                     </h3>
-                    <p className="text-sm text-[var(--es-muted)]">
-                      Conheça os fundamentos da Lei nº 10.436/2002, princípios da Libras e todas as
-                      fontes bibliográficas e audiovisuais.
+                    <p className="text-xs sm:text-sm text-[var(--es-muted)]">
+                      Base legal da Libras e acervo bibliográfico e audiovisual.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => navigateTo('sobre')}
-                    className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
+                    className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3.5 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer self-start"
                   >
-                    Ler Proposta e Fontes
+                    Ver Sobre e Fontes
                   </button>
                 </article>
               </div>
@@ -2054,6 +2115,8 @@ export default function App() {
             <BibliotecaView
               items={BIBLIOTECA_INICIAL}
               customVideosMap={customLibraryVideos}
+              favoriteIds={libraryFavoriteIds}
+              onToggleFavorite={handleToggleLibraryFavorite}
               onAddCustomVideo={handleAddCustomVideo}
               onRemoveCustomVideo={handleRemoveCustomVideo}
               onProject={setProjectionPayload}
@@ -2075,6 +2138,7 @@ export default function App() {
               <ProfessorView
                 planos={planos}
                 libraryItems={BIBLIOTECA_INICIAL}
+                favoriteLibraryIds={libraryFavoriteIds}
                 customVideosMap={customLibraryVideos}
                 profConta={profConta}
                 activityConfig={activityConfig}
@@ -2129,6 +2193,7 @@ export default function App() {
             <EscolaView
               escola={escola}
               planosCount={planos.length}
+              planos={planos}
               currentUid={account.uid}
               userAccounts={userAccounts}
               roleAssignments={roleAssignments}
@@ -2227,49 +2292,38 @@ export default function App() {
         </Suspense>
       </main>
 
-      {/* Rodapé */}
-      <footer className="no-print bg-[#1D4F83] text-[#E6EFF8] py-8 text-sm">
-        <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="space-y-1.5">
-            <h2 className="text-base font-extrabold text-[#F0B85C]">EntreSinais</h2>
-            <p>&ldquo;Diferentes formas de aprender. Um mundo de possibilidades para comunicar.&rdquo;</p>
-            <p className="text-xs text-white/80">
-              Projeto acadêmico de extensão universitária — Educação inclusiva e gratuita.
+      {/* Rodapé enxuto */}
+      <footer className="no-print bg-[#1D4F83] text-[#E6EFF8] py-5 text-xs">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4">
+          <div className="space-y-0.5">
+            <p className="text-sm font-extrabold text-[#F0B85C]">EntreSinais</p>
+            <p className="text-white/80">
+              Extensão universitária · Educação inclusiva em Libras.
             </p>
           </div>
-          <div className="space-y-1.5">
-            <h2 className="text-base font-extrabold text-[#F0B85C]">Acesso</h2>
-            <div className="flex flex-col items-start gap-1">
-              <button
-                type="button"
-                onClick={() => navigateTo('inicio')}
-                className="text-xs font-semibold hover:underline cursor-pointer"
-              >
-                Página inicial
-              </button>
-              <button
-                type="button"
-                onClick={() => navigateTo('sobre')}
-                className="text-xs font-semibold hover:underline cursor-pointer"
-              >
-                Sobre o projeto
-              </button>
-              <button
-                type="button"
-                onClick={openWelcomeScreen}
-                className="text-xs font-semibold hover:underline cursor-pointer"
-              >
-                Portal de entrada
-              </button>
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <h2 className="text-base font-extrabold text-[#F0B85C]">Compromisso</h2>
-            <p className="text-xs leading-relaxed text-white/90">
-              Valorização da comunidade surda, acessibilidade pedagógica e apoio prático às escolas
-              públicas e privadas de todo o Brasil.
-            </p>
-          </div>
+          <nav aria-label="Links do rodapé" className="flex flex-wrap items-center gap-4 font-semibold">
+            <button
+              type="button"
+              onClick={() => navigateTo('inicio')}
+              className="hover:underline cursor-pointer"
+            >
+              Início
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('sobre')}
+              className="hover:underline cursor-pointer"
+            >
+              Sobre e Fontes
+            </button>
+            <button
+              type="button"
+              onClick={openWelcomeScreen}
+              className="hover:underline cursor-pointer"
+            >
+              Portal de entrada
+            </button>
+          </nav>
         </div>
       </footer>
 

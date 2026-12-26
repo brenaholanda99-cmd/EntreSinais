@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { handleTabListKeyDown } from '../utils/tablistKeyboard';
 import {
   AlertTriangle,
   BarChart3,
+  Copy,
   Download,
   ExternalLink,
+  Eye,
+  FileSpreadsheet,
+  FilterX,
   Flag,
   Lock,
   MonitorPlay,
@@ -12,6 +16,7 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -32,12 +37,17 @@ import type {
   TeacherProfile,
   YouTubeVideoRef,
 } from '../types/entresinais';
+import { buildCohortCsv, downloadBlobFile, slugifyFilename } from '../utils/exportHelpers';
 import { buildYouTubeWatchUrl, extractYouTubeId } from '../utils/youtube';
+import { ConfirmDialog } from './ConfirmDialog';
+import { ProfessorPrintSheet, type PrintTarget } from './ProfessorPrintSheet';
+import { StudentDetailModal } from './StudentDetailModal';
 import { YouTubeVideoCard } from './YouTubeVideoCard';
 
 interface ProfessorViewProps {
   planos: LessonPlan[];
   libraryItems: LibraryItem[];
+  favoriteLibraryIds?: string[];
   customVideosMap: Record<string, YouTubeVideoRef[]>;
   profConta: TeacherProfile;
   activityConfig: ActivityAccessConfig;
@@ -58,10 +68,44 @@ interface ProfessorViewProps {
 }
 
 type ProfTab = 'planos' | 'desempenho' | 'editor' | 'conta';
+type AttentionFilter = 'all' | 'duvidas' | 'erros_ou_duvidas';
+type StudentSortOption = 'dificuldades' | 'menor_acerto' | 'maior_acerto' | 'nome' | 'recente';
+
+const NO_TURMA_FILTER_VALUE = '__sem_turma__';
+
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function getStudentOverallAccuracy(sp: StudentProgressRecord): number | null {
+  const totalCorrect = sp.signCorrectIds.length + sp.quizCorrectIds.length;
+  const totalAnswers =
+    totalCorrect + sp.signWrongIds.length + sp.quizWrongIds.length;
+  return totalAnswers > 0 ? totalCorrect / totalAnswers : null;
+}
+
+function getStudentDifficultyScore(sp: StudentProgressRecord): number {
+  return sp.signDoubtMarks.length * 2 + sp.signErrorEvents.length + sp.quizErrorIds.length;
+}
+
+function hasStudentErrorsOrDoubts(sp: StudentProgressRecord): boolean {
+  return (
+    sp.signDoubtMarks.length > 0 ||
+    sp.signErrorEvents.length > 0 ||
+    sp.signWrongIds.length > 0 ||
+    sp.quizErrorIds.length > 0 ||
+    sp.quizWrongIds.length > 0
+  );
+}
 
 export function ProfessorView({
   planos,
   libraryItems,
+  favoriteLibraryIds = [],
   customVideosMap,
   profConta,
   activityConfig,
@@ -82,6 +126,19 @@ export function ProfessorView({
 }: ProfessorViewProps) {
   const [activeTab, setActiveTab] = useState<ProfTab>('planos');
   const [refreshingProgress, setRefreshingProgress] = useState(false);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [turmaFilter, setTurmaFilter] = useState('all');
+  const [etapaFilter, setEtapaFilter] = useState('all');
+  const [attentionFilter, setAttentionFilter] = useState<AttentionFilter>('all');
+  const [studentSort, setStudentSort] = useState<StudentSortOption>('dificuldades');
+  const [selectedStudentUid, setSelectedStudentUid] = useState<string | null>(null);
+  const [planSearch, setPlanSearch] = useState('');
+  const [planDisciplinaFilter, setPlanDisciplinaFilter] = useState('all');
+  const [planEtapaFilter, setPlanEtapaFilter] = useState('all');
+  const [planStatusFilter, setPlanStatusFilter] = useState<'all' | 'liberada' | 'bloqueada'>('all');
+  const [planPendingDelete, setPlanPendingDelete] = useState<LessonPlan | null>(null);
+  const [deletingPlan, setDeletingPlan] = useState(false);
+  const [printTarget, setPrintTarget] = useState<PrintTarget | null>(null);
   const [editingId, setEditingId] = useState('');
   const [titulo, setTitulo] = useState('');
   const [disciplina, setDisciplina] = useState('Português');
@@ -188,6 +245,86 @@ export function ProfessorView({
     setActiveTab('editor');
   };
 
+  const handleDuplicatePlan = (plan: LessonPlan) => {
+    setEditingId('');
+    const copyTitle = plan.titulo.toLowerCase().startsWith('cópia de ')
+      ? plan.titulo
+      : `Cópia de ${plan.titulo}`;
+    setTitulo(copyTitle);
+    setDisciplina(plan.disciplina);
+    setEtapa(plan.etapa);
+    setSerie(plan.serie);
+    setTema(plan.tema);
+    setObjetivos(plan.objetivos);
+    setRoteiro(plan.roteiro);
+    setRecursoId(plan.recursoId || '');
+    setVideoUrlCustom(plan.videoUrlCustom || '');
+    setVideoTituloCustom(plan.videoTituloCustom || '');
+    setLiberadaParaAlunos(false);
+    setActiveTab('editor');
+    onNotify('Cópia carregada no editor (salva como bloqueada até você liberar).');
+  };
+
+  const handleConfirmDeletePlan = async () => {
+    if (!planPendingDelete || deletingPlan) return;
+    setDeletingPlan(true);
+    try {
+      await onDeletePlan(planPendingDelete.id);
+      setPlanPendingDelete(null);
+    } finally {
+      setDeletingPlan(false);
+    }
+  };
+
+  const planDisciplinaOptions = useMemo(() => {
+    const items = new Set<string>();
+    for (const p of planos) {
+      if (p.disciplina) items.add(p.disciplina);
+    }
+    return Array.from(items).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [planos]);
+
+  const planEtapaOptions = useMemo(() => {
+    const items = new Set<string>();
+    for (const p of planos) {
+      if (p.etapa) items.add(p.etapa);
+    }
+    return Array.from(items).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [planos]);
+
+  const filteredPlanos = useMemo(() => {
+    const q = normalizeSearchText(planSearch);
+    return planos.filter((p) => {
+      if (planDisciplinaFilter !== 'all' && p.disciplina !== planDisciplinaFilter) return false;
+      if (planEtapaFilter !== 'all' && p.etapa !== planEtapaFilter) return false;
+      if (planStatusFilter === 'liberada' && !p.liberadaParaAlunos) return false;
+      if (planStatusFilter === 'bloqueada' && p.liberadaParaAlunos) return false;
+      if (q) {
+        const match =
+          normalizeSearchText(p.titulo).includes(q) ||
+          normalizeSearchText(p.tema).includes(q) ||
+          normalizeSearchText(p.disciplina).includes(q) ||
+          normalizeSearchText(p.serie).includes(q) ||
+          normalizeSearchText(p.objetivos).includes(q);
+        if (!match) return false;
+      }
+      return true;
+    });
+  }, [planos, planSearch, planDisciplinaFilter, planEtapaFilter, planStatusFilter]);
+
+  const hasPlanFilters =
+    planSearch.trim() !== '' ||
+    planDisciplinaFilter !== 'all' ||
+    planEtapaFilter !== 'all' ||
+    planStatusFilter !== 'all';
+
+  const handleClearPlanFilters = () => {
+    setPlanSearch('');
+    setPlanDisciplinaFilter('all');
+    setPlanEtapaFilter('all');
+    setPlanStatusFilter('all');
+  };
+
   const handleSubmitPlan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (savingPlan) return;
@@ -257,21 +394,102 @@ export function ProfessorView({
       .filter(Boolean)
       .join('\n');
 
-    const safeSlug =
-      plan.disciplina
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'plano';
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `plano-entresinais-${safeSlug}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const safeSlug = slugifyFilename(plan.disciplina, 'plano');
+    downloadBlobFile(
+      `plano-entresinais-${safeSlug}.txt`,
+      content,
+      'text/plain;charset=utf-8'
+    );
     onNotify('Plano exportado em arquivo .txt com links do YouTube!');
+  };
+
+  useEffect(() => {
+    if (!printTarget) return;
+    document.body.classList.add('print-sheet-active');
+
+    const cleanup = () => {
+      document.body.classList.remove('print-sheet-active');
+      setPrintTarget(null);
+    };
+
+    window.addEventListener('afterprint', cleanup);
+    const timer = window.setTimeout(() => {
+      window.print();
+    }, 80);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('afterprint', cleanup);
+      document.body.classList.remove('print-sheet-active');
+    };
+  }, [printTarget]);
+
+  const handlePrintPlan = (plan: LessonPlan) => {
+    const linkedResource = libraryItems.find((r) => r.id === plan.recursoId);
+    const videos = getPlanVideos(plan);
+    setPrintTarget({ type: 'plan', plan, linkedResource, videos });
+  };
+
+  const handleExportCohortCsv = () => {
+    if (filteredStudents.length === 0) {
+      onNotify('Nenhum estudante no recorte atual para exportar.');
+      return;
+    }
+    const csv = buildCohortCsv(filteredStudents);
+    const turmaSlug =
+      turmaFilter === 'all'
+        ? 'todas-turmas'
+        : turmaFilter === NO_TURMA_FILTER_VALUE
+          ? 'sem-turma'
+          : slugifyFilename(turmaFilter, 'turma');
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    downloadBlobFile(
+      `relatorio-entresinais-${turmaSlug}-${dateStamp}.csv`,
+      csv,
+      'text/csv;charset=utf-8'
+    );
+    onNotify(
+      `Planilha CSV exportada com ${filteredStudents.length} estudante(s) do filtro atual.`
+    );
+  };
+
+  const handlePrintReport = () => {
+    if (filteredStudents.length === 0) {
+      onNotify('Nenhum estudante no recorte atual para imprimir.');
+      return;
+    }
+    const turmaLabel =
+      turmaFilter === 'all'
+        ? 'Todas as turmas'
+        : turmaFilter === NO_TURMA_FILTER_VALUE
+          ? 'Sem turma'
+          : turmaFilter;
+    const etapaLabel = etapaFilter === 'all' ? 'Todas as etapas' : etapaFilter;
+    const attentionLabel =
+      attentionFilter === 'duvidas'
+        ? 'Com dúvidas marcadas'
+        : attentionFilter === 'erros_ou_duvidas'
+          ? 'Com erros ou dúvidas'
+          : 'Todos os estudantes';
+    const searchLabel = studentSearch.trim() ? ` · Busca: "${studentSearch.trim()}"` : '';
+
+    setPrintTarget({
+      type: 'report',
+      students: filteredStudents,
+      summary: {
+        totalStudents: analytics.totalStudents,
+        totalSignCorrect: analytics.totalSignCorrect,
+        totalSignAnswers: analytics.totalSignAnswers,
+        signAccuracyPct: analytics.signAccuracyPct,
+        totalQuizCorrect: analytics.totalQuizCorrect,
+        totalQuizAnswers: analytics.totalQuizAnswers,
+        quizAccuracyPct: analytics.quizAccuracyPct,
+        totalDoubtMarks: analytics.totalDoubtMarks,
+        signRankings: analytics.signRankings,
+        quizRankings: analytics.quizRankings,
+      },
+      filterLabel: `${turmaLabel} · ${etapaLabel} · ${attentionLabel}${searchLabel}`,
+    });
   };
 
   const handleProjectPlan = (plan: LessonPlan) => {
@@ -289,19 +507,20 @@ export function ProfessorView({
 
   const parsedCustomId = videoUrlCustom.trim() ? extractYouTubeId(videoUrlCustom) : null;
 
-  const analytics = useMemo(() => {
-    const allSignCatalog = new Map<string, SignPracticeItem>();
-    for (const s of signItems) allSignCatalog.set(s.id, s);
-    for (const entry of LIBRAS_ALPHABET_ENTRIES) allSignCatalog.set(entry.id, entry.item);
+  const allSignCatalog = useMemo(() => {
+    const map = new Map<string, SignPracticeItem>();
+    for (const s of signItems) map.set(s.id, s);
+    for (const entry of LIBRAS_ALPHABET_ENTRIES) map.set(entry.id, entry.item);
+    return map;
+  }, [signItems]);
 
-    const quizCatalog = new Map<string, QuizQuestion>();
-    for (const q of quizzes) quizCatalog.set(q.id, q);
-
-    const resolveSignStageLabel = (rawEvent: string): { key: string; title: string; stageLabel: string } => {
+  const resolveSignStageLabel = useCallback(
+    (rawEvent: string): { key: string; title: string; stageLabel: string } => {
       const [itemId, etapaRaw] = rawEvent.split('|');
       const found = allSignCatalog.get(itemId);
       const baseTitle = found ? found.sinalNome : itemId;
-      const stageNum = etapaRaw && etapaRaw.startsWith('etapa-') ? Number(etapaRaw.replace('etapa-', '')) : 1;
+      const stageNum =
+        etapaRaw && etapaRaw.startsWith('etapa-') ? Number(etapaRaw.replace('etapa-', '')) : 1;
       const stepObj = found?.etapasMovimento?.[Math.max(0, stageNum - 1)];
       const stageLabel = stepObj ? stepObj.labelCompleta : etapaRaw ? `Etapa ${stageNum}` : 'Geral';
       return {
@@ -309,7 +528,127 @@ export function ProfessorView({
         title: baseTitle,
         stageLabel,
       };
+    },
+    [allSignCatalog]
+  );
+
+  const turmaOptions = useMemo(() => {
+    const names = new Set<string>();
+    let hasEmpty = false;
+    for (const sp of studentProgressList) {
+      const trimmed = sp.turmaNome.trim();
+      if (trimmed) names.add(trimmed);
+      else hasEmpty = true;
+    }
+    const sorted = Array.from(names).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    return { sorted, hasEmpty };
+  }, [studentProgressList]);
+
+  const etapaOptions = useMemo(() => {
+    const stages = new Set<string>();
+    for (const sp of studentProgressList) {
+      if (sp.etapa) stages.add(sp.etapa);
+    }
+    return Array.from(stages).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [studentProgressList]);
+
+  const baseFilteredStudents = useMemo(() => {
+    const query = normalizeSearchText(studentSearch);
+    return studentProgressList.filter((sp) => {
+      if (turmaFilter === NO_TURMA_FILTER_VALUE) {
+        if (sp.turmaNome.trim() !== '') return false;
+      } else if (turmaFilter !== 'all' && sp.turmaNome.trim() !== turmaFilter) {
+        return false;
+      }
+
+      if (etapaFilter !== 'all' && sp.etapa !== etapaFilter) {
+        return false;
+      }
+
+      if (query) {
+        const nameMatch = normalizeSearchText(sp.displayName).includes(query);
+        const turmaMatch = normalizeSearchText(sp.turmaNome || '').includes(query);
+        if (!nameMatch && !turmaMatch) return false;
+      }
+
+      return true;
+    });
+  }, [studentProgressList, turmaFilter, etapaFilter, studentSearch]);
+
+  const attentionCounts = useMemo(() => {
+    let comDuvidas = 0;
+    let comErrosOuDuvidas = 0;
+    for (const sp of baseFilteredStudents) {
+      if (sp.signDoubtMarks.length > 0) comDuvidas += 1;
+      if (hasStudentErrorsOrDoubts(sp)) comErrosOuDuvidas += 1;
+    }
+    return {
+      todos: baseFilteredStudents.length,
+      comDuvidas,
+      comErrosOuDuvidas,
     };
+  }, [baseFilteredStudents]);
+
+  const filteredStudents = useMemo(() => {
+    const filtered = baseFilteredStudents.filter((sp) => {
+      if (attentionFilter === 'duvidas') return sp.signDoubtMarks.length > 0;
+      if (attentionFilter === 'erros_ou_duvidas') return hasStudentErrorsOrDoubts(sp);
+      return true;
+    });
+
+    const sorted = [...filtered];
+    sorted.sort((a, b) => {
+      if (studentSort === 'nome') {
+        return a.displayName.localeCompare(b.displayName, 'pt-BR');
+      }
+      if (studentSort === 'recente') {
+        const ta = a.updatedAtIso ? Date.parse(a.updatedAtIso) : 0;
+        const tb = b.updatedAtIso ? Date.parse(b.updatedAtIso) : 0;
+        return tb - ta || a.displayName.localeCompare(b.displayName, 'pt-BR');
+      }
+      if (studentSort === 'menor_acerto' || studentSort === 'maior_acerto') {
+        const accA = getStudentOverallAccuracy(a);
+        const accB = getStudentOverallAccuracy(b);
+        if (accA === null && accB === null) {
+          return a.displayName.localeCompare(b.displayName, 'pt-BR');
+        }
+        if (accA === null) return 1;
+        if (accB === null) return -1;
+        const diff = studentSort === 'menor_acerto' ? accA - accB : accB - accA;
+        return diff !== 0 ? diff : a.displayName.localeCompare(b.displayName, 'pt-BR');
+      }
+      // 'dificuldades' (padrão)
+      const diffScore = getStudentDifficultyScore(b) - getStudentDifficultyScore(a);
+      return diffScore !== 0 ? diffScore : a.displayName.localeCompare(b.displayName, 'pt-BR');
+    });
+
+    return sorted;
+  }, [baseFilteredStudents, attentionFilter, studentSort]);
+
+  const hasActiveFilters =
+    turmaFilter !== 'all' ||
+    etapaFilter !== 'all' ||
+    studentSearch.trim() !== '' ||
+    attentionFilter !== 'all';
+
+  const handleClearStudentFilters = () => {
+    setTurmaFilter('all');
+    setEtapaFilter('all');
+    setStudentSearch('');
+    setAttentionFilter('all');
+  };
+
+  const selectedStudent = useMemo(
+    () =>
+      selectedStudentUid
+        ? studentProgressList.find((sp) => sp.uid === selectedStudentUid) || null
+        : null,
+    [studentProgressList, selectedStudentUid]
+  );
+
+  const analytics = useMemo(() => {
+    const quizCatalog = new Map<string, QuizQuestion>();
+    for (const q of quizzes) quizCatalog.set(q.id, q);
 
     interface SignDoubtRow {
       key: string;
@@ -371,7 +710,7 @@ export function ProfessorView({
     let totalQuizWrong = 0;
     let totalDoubtMarks = 0;
 
-    for (const sp of studentProgressList) {
+    for (const sp of filteredStudents) {
       totalSignCorrect += sp.signCorrectIds.length;
       totalSignWrong += sp.signWrongIds.length;
       totalQuizCorrect += sp.quizCorrectIds.length;
@@ -417,7 +756,7 @@ export function ProfessorView({
     const totalQuizAnswers = totalQuizCorrect + totalQuizWrong;
 
     return {
-      totalStudents: studentProgressList.length,
+      totalStudents: filteredStudents.length,
       totalSignCorrect,
       totalSignAnswers,
       signAccuracyPct:
@@ -431,11 +770,12 @@ export function ProfessorView({
       quizRankings,
       resolveSignStageLabel,
     };
-  }, [studentProgressList, signItems, quizzes]);
+  }, [filteredStudents, quizzes, resolveSignStageLabel]);
 
   return (
-    <section aria-labelledby="titulo-professor" className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <>
+    <section aria-labelledby="titulo-professor" className="print-hide-on-sheet space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1
             id="titulo-professor"
@@ -443,38 +783,30 @@ export function ProfessorView({
           >
             Área do Professor
           </h1>
-          <p className="mt-1.5 text-sm sm:text-base text-[var(--es-muted)] max-w-2xl">
-            Organize planos de aula transversais, vincule videoaulas do YouTube e projete roteiros e
-            vídeos em tela cheia durante a aula.
+          <p className="mt-1 text-sm text-[var(--es-muted)]">
+            Gerencie planos de aula, vincule vídeos e projete roteiros em tela cheia.
           </p>
         </div>
-        <p className="text-xs font-bold text-[var(--es-green)]">
+        <p className="text-xs font-semibold text-[var(--es-green)]">
           Docente: {profConta.nome} · {profConta.escola}
         </p>
       </div>
 
       {/* Controle Docente de Liberação para Alunos */}
-      <div className="no-print rounded-xl border border-[var(--es-blue)] bg-[var(--es-surface)] p-4 sm:p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-extrabold text-[var(--es-blue-dark)] inline-flex items-center gap-1.5">
-              <ShieldCheck className="h-4 w-4 text-[var(--es-green)]" aria-hidden="true" />
-              <span>Autorização Prévia de Acesso aos Estudantes</span>
-            </h2>
-            <p className="text-xs text-[var(--es-muted)] mt-0.5">
-              Defina quais módulos os estudantes podem abrir agora. Planos bloqueados ficam ocultos
-              no perfil discente até você liberar.
-            </p>
-          </div>
-          <span className="text-[11px] font-semibold text-[var(--es-muted)]">
-            Atualizado por: {activityConfig.atualizadoPor}
+      <div
+        aria-label="Autorização prévia de acesso aos estudantes"
+        className="no-print flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] px-3.5 py-2.5"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--es-blue-dark)] mr-1">
+            <ShieldCheck className="h-3.5 w-3.5 text-[var(--es-green)]" aria-hidden="true" />
+            <span>Liberado aos alunos:</span>
           </span>
-        </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           <button
             type="button"
             aria-pressed={activityConfig.quizLiberado}
+            title="Liberar ou bloquear o Quiz das aulas liberadas para estudantes"
             onClick={() =>
               onUpdateActivityConfig({
                 ...activityConfig,
@@ -482,31 +814,27 @@ export function ProfessorView({
                 atualizadoPor: profConta.nome,
               })
             }
-            className={`flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-left text-xs font-bold transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               activityConfig.quizLiberado
                 ? 'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-green)]'
-                : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)]'
+                : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
             }`}
           >
-            <span>Quiz das Aulas Liberadas</span>
-            <span className="inline-flex items-center gap-1 shrink-0">
-              {activityConfig.quizLiberado ? (
-                <>
-                  <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Liberado</span>
-                </>
-              ) : (
-                <>
-                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Bloqueado</span>
-                </>
-              )}
+            {activityConfig.quizLiberado ? (
+              <Unlock className="h-3 w-3" aria-hidden="true" />
+            ) : (
+              <Lock className="h-3 w-3" aria-hidden="true" />
+            )}
+            <span>Quiz</span>
+            <span className="sr-only">
+              {activityConfig.quizLiberado ? '— Liberado' : '— Bloqueado'}
             </span>
           </button>
 
           <button
             type="button"
             aria-pressed={activityConfig.praticaSinaisLiberada}
+            title="Liberar ou bloquear a Prática Visual de Sinais 3D para estudantes"
             onClick={() =>
               onUpdateActivityConfig({
                 ...activityConfig,
@@ -514,31 +842,27 @@ export function ProfessorView({
                 atualizadoPor: profConta.nome,
               })
             }
-            className={`flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-left text-xs font-bold transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               activityConfig.praticaSinaisLiberada
                 ? 'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-green)]'
-                : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)]'
+                : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
             }`}
           >
-            <span>Prática Visual de Sinais</span>
-            <span className="inline-flex items-center gap-1 shrink-0">
-              {activityConfig.praticaSinaisLiberada ? (
-                <>
-                  <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Liberada</span>
-                </>
-              ) : (
-                <>
-                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Bloqueada</span>
-                </>
-              )}
+            {activityConfig.praticaSinaisLiberada ? (
+              <Unlock className="h-3 w-3" aria-hidden="true" />
+            ) : (
+              <Lock className="h-3 w-3" aria-hidden="true" />
+            )}
+            <span>Sinais 3D</span>
+            <span className="sr-only">
+              {activityConfig.praticaSinaisLiberada ? '— Liberada' : '— Bloqueada'}
             </span>
           </button>
 
           <button
             type="button"
             aria-pressed={activityConfig.bibliotecaLiberadaParaAlunos}
+            title="Liberar ou restringir a Biblioteca para estudantes"
             onClick={() =>
               onUpdateActivityConfig({
                 ...activityConfig,
@@ -546,35 +870,34 @@ export function ProfessorView({
                 atualizadoPor: profConta.nome,
               })
             }
-            className={`flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-left text-xs font-bold transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               activityConfig.bibliotecaLiberadaParaAlunos
                 ? 'border-[var(--es-green)] bg-[var(--es-green-soft)] text-[var(--es-green)]'
-                : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)]'
+                : 'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
             }`}
           >
-            <span>Biblioteca para Estudantes</span>
-            <span className="inline-flex items-center gap-1 shrink-0">
-              {activityConfig.bibliotecaLiberadaParaAlunos ? (
-                <>
-                  <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Liberada</span>
-                </>
-              ) : (
-                <>
-                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Restrita</span>
-                </>
-              )}
+            {activityConfig.bibliotecaLiberadaParaAlunos ? (
+              <Unlock className="h-3 w-3" aria-hidden="true" />
+            ) : (
+              <Lock className="h-3 w-3" aria-hidden="true" />
+            )}
+            <span>Biblioteca</span>
+            <span className="sr-only">
+              {activityConfig.bibliotecaLiberadaParaAlunos ? '— Liberada' : '— Restrita'}
             </span>
           </button>
         </div>
+
+        <span className="text-[11px] font-medium text-[var(--es-muted)]">
+          Atualizado por: {activityConfig.atualizadoPor}
+        </span>
       </div>
 
       {/* Sub-abas */}
       <div
         role="tablist"
         aria-label="Seções do professor"
-        className="no-print flex flex-wrap gap-1.5 border-b border-[var(--es-border)] pb-3"
+        className="no-print flex flex-wrap gap-1.5 border-b border-[var(--es-border)] pb-2.5"
       >
         <button
           id="prof-tab-planos"
@@ -697,6 +1020,114 @@ export function ProfessorView({
             </button>
           </div>
 
+          {planos.length > 0 && (
+            <div className="no-print rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4 space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="prof-busca-plano" className="text-xs font-bold text-[var(--es-text)]">
+                    Buscar plano
+                  </label>
+                  <div className="relative">
+                    <Search
+                      className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--es-muted)]"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="prof-busca-plano"
+                      type="search"
+                      value={planSearch}
+                      onChange={(e) => setPlanSearch(e.target.value)}
+                      placeholder="Título, tema ou série..."
+                      className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] pl-8 pr-3 py-2 text-xs sm:text-sm text-[var(--es-text)]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor="prof-filtro-plano-disciplina"
+                    className="text-xs font-bold text-[var(--es-text)]"
+                  >
+                    Disciplina
+                  </label>
+                  <select
+                    id="prof-filtro-plano-disciplina"
+                    value={planDisciplinaFilter}
+                    onChange={(e) => setPlanDisciplinaFilter(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3 py-2 text-xs sm:text-sm text-[var(--es-text)]"
+                  >
+                    <option value="all">Todas as disciplinas</option>
+                    {planDisciplinaOptions.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor="prof-filtro-plano-etapa"
+                    className="text-xs font-bold text-[var(--es-text)]"
+                  >
+                    Etapa
+                  </label>
+                  <select
+                    id="prof-filtro-plano-etapa"
+                    value={planEtapaFilter}
+                    onChange={(e) => setPlanEtapaFilter(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3 py-2 text-xs sm:text-sm text-[var(--es-text)]"
+                  >
+                    <option value="all">Todas as etapas</option>
+                    {planEtapaOptions.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor="prof-filtro-plano-status"
+                    className="text-xs font-bold text-[var(--es-text)]"
+                  >
+                    Status de acesso
+                  </label>
+                  <select
+                    id="prof-filtro-plano-status"
+                    value={planStatusFilter}
+                    onChange={(e) =>
+                      setPlanStatusFilter(e.target.value as 'all' | 'liberada' | 'bloqueada')
+                    }
+                    className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3 py-2 text-xs sm:text-sm text-[var(--es-text)]"
+                  >
+                    <option value="all">Todos os status</option>
+                    <option value="liberada">Liberadas aos alunos</option>
+                    <option value="bloqueada">Bloqueadas aos alunos</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--es-border)]">
+                <p className="text-xs font-semibold text-[var(--es-muted)] tabular-nums">
+                  Exibindo {filteredPlanos.length} de {planos.length}{' '}
+                  {planos.length === 1 ? 'plano' : 'planos'}
+                </p>
+                {hasPlanFilters && (
+                  <button
+                    type="button"
+                    onClick={handleClearPlanFilters}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+                  >
+                    <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Limpar filtros</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {planos.length === 0 ? (
             <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-8 text-center space-y-3">
               <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">Nenhum plano salvo</h2>
@@ -722,9 +1153,27 @@ export function ProfessorView({
                 <span>{seedingExamples ? 'Carregando exemplos...' : 'Carregar planos de exemplo'}</span>
               </button>
             </div>
+          ) : filteredPlanos.length === 0 ? (
+            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-8 text-center space-y-3">
+              <Search className="h-8 w-8 mx-auto text-[var(--es-muted)]" aria-hidden="true" />
+              <h2 className="text-base font-bold text-[var(--es-blue-dark)]">
+                Nenhum plano encontrado com os filtros atuais
+              </h2>
+              <p className="text-xs sm:text-sm text-[var(--es-muted)]">
+                Ajuste a busca, a disciplina, a etapa ou o status para visualizar seus planos.
+              </p>
+              <button
+                type="button"
+                onClick={handleClearPlanFilters}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-blue-soft)] px-4 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:brightness-95 cursor-pointer"
+              >
+                <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Limpar filtros</span>
+              </button>
+            </div>
           ) : (
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-              {planos.map((plan) => {
+              {filteredPlanos.map((plan) => {
                 const rec = libraryItems.find((r) => r.id === plan.recursoId);
                 const planVideos = getPlanVideos(plan);
                 const isVideoOpen = Boolean(expandedPlanVideos[plan.id]);
@@ -887,11 +1336,20 @@ export function ProfessorView({
                       </button>
                       <button
                         type="button"
-                        onClick={() => window.print()}
+                        onClick={() => handlePrintPlan(plan)}
+                        title="Imprimir folha limpa do plano ou salvar em PDF"
                         className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-xs font-bold text-[var(--es-text)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer whitespace-nowrap"
                       >
                         <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Imprimir</span>
+                        <span>Imprimir / PDF</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDuplicatePlan(plan)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-xs font-bold text-[var(--es-text)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Duplicar</span>
                       </button>
                       <button
                         type="button"
@@ -903,7 +1361,7 @@ export function ProfessorView({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onDeletePlan(plan.id)}
+                        onClick={() => setPlanPendingDelete(plan)}
                         className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] px-3 py-2 text-xs font-bold text-[var(--es-danger-text)] hover:bg-[#B83A3A] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -936,28 +1394,203 @@ export function ProfessorView({
                 erros ou dúvidas para planejar revisões direcionadas em sala.
               </p>
             </div>
-            {onRefreshStudentProgress && (
+            <div className="no-print flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={refreshingProgress}
-                onClick={async () => {
-                  if (refreshingProgress) return;
-                  setRefreshingProgress(true);
-                  try {
-                    await onRefreshStudentProgress();
-                  } finally {
-                    setRefreshingProgress(false);
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] disabled:opacity-60 cursor-pointer"
+                disabled={filteredStudents.length === 0}
+                onClick={handleExportCohortCsv}
+                title="Baixar planilha CSV compatível com Excel respeitando os filtros ativos"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
               >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${refreshingProgress ? 'animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-                <span>{refreshingProgress ? 'Atualizando...' : 'Atualizar histórico'}</span>
+                <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Exportar CSV</span>
               </button>
+              <button
+                type="button"
+                disabled={filteredStudents.length === 0}
+                onClick={handlePrintReport}
+                title="Abrir visualização limpa para impressão ou salvar em PDF respeitando os filtros ativos"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+              >
+                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Imprimir / PDF</span>
+              </button>
+              {onRefreshStudentProgress && (
+                <button
+                  type="button"
+                  disabled={refreshingProgress}
+                  onClick={async () => {
+                    if (refreshingProgress) return;
+                    setRefreshingProgress(true);
+                    try {
+                      await onRefreshStudentProgress();
+                    } finally {
+                      setRefreshingProgress(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${refreshingProgress ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{refreshingProgress ? 'Atualizando...' : 'Atualizar histórico'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Filtros, Busca e Ordenação (sempre visível para facilitar a descoberta) */}
+          <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4 space-y-3">
+            {studentProgressList.length === 0 && (
+              <p className="rounded-lg border border-[var(--es-border)] bg-[var(--es-blue-soft)] px-3 py-2 text-xs text-[var(--es-blue-dark)]">
+                <strong>Prévia dos filtros:</strong> assim que os estudantes responderem aos Sinais
+                3D, Alfabeto A–Z ou Quiz, as opções de turma, etapa e busca filtrarão os indicadores,
+                rankings e tabela automaticamente.
+              </p>
             )}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="prof-busca-aluno" className="text-xs font-bold text-[var(--es-text)]">
+                    Buscar estudante
+                  </label>
+                  <div className="relative">
+                    <Search
+                      className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--es-muted)]"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="prof-busca-aluno"
+                      type="search"
+                      value={studentSearch}
+                      onChange={(e) => setStudentSearch(e.target.value)}
+                      placeholder="Nome ou turma..."
+                      className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] pl-8 pr-3 py-2 text-xs sm:text-sm text-[var(--es-text)]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="prof-filtro-turma" className="text-xs font-bold text-[var(--es-text)]">
+                    Turma
+                  </label>
+                  <select
+                    id="prof-filtro-turma"
+                    value={turmaFilter}
+                    onChange={(e) => setTurmaFilter(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3 py-2 text-xs sm:text-sm text-[var(--es-text)]"
+                  >
+                    <option value="all">Todas as turmas</option>
+                    {turmaOptions.sorted.map((nome) => (
+                      <option key={nome} value={nome}>
+                        {nome}
+                      </option>
+                    ))}
+                    {turmaOptions.hasEmpty && (
+                      <option value={NO_TURMA_FILTER_VALUE}>Sem turma</option>
+                    )}
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="prof-filtro-etapa" className="text-xs font-bold text-[var(--es-text)]">
+                    Etapa
+                  </label>
+                  <select
+                    id="prof-filtro-etapa"
+                    value={etapaFilter}
+                    onChange={(e) => setEtapaFilter(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3 py-2 text-xs sm:text-sm text-[var(--es-text)]"
+                  >
+                    <option value="all">Todas as etapas</option>
+                    {etapaOptions.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="prof-ordenar-aluno" className="text-xs font-bold text-[var(--es-text)]">
+                    Ordenar por
+                  </label>
+                  <select
+                    id="prof-ordenar-aluno"
+                    value={studentSort}
+                    onChange={(e) => setStudentSort(e.target.value as StudentSortOption)}
+                    className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3 py-2 text-xs sm:text-sm text-[var(--es-text)]"
+                  >
+                    <option value="dificuldades">Mais dúvidas e erros</option>
+                    <option value="menor_acerto">Menor acerto geral</option>
+                    <option value="maior_acerto">Maior acerto geral</option>
+                    <option value="nome">Nome (A–Z)</option>
+                    <option value="recente">Atualização mais recente</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--es-border)]">
+                <div
+                  className="flex flex-wrap items-center gap-1.5"
+                  role="group"
+                  aria-label="Filtrar estudantes por atenção"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={attentionFilter === 'all'}
+                    onClick={() => setAttentionFilter('all')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      attentionFilter === 'all'
+                        ? 'bg-[var(--es-btn-blue)] text-white'
+                        : 'border border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+                    }`}
+                  >
+                    Todos ({attentionCounts.todos})
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={attentionFilter === 'duvidas'}
+                    onClick={() => setAttentionFilter('duvidas')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      attentionFilter === 'duvidas'
+                        ? 'bg-[var(--es-amber)] text-[#1C314B]'
+                        : 'border border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:bg-[var(--es-amber-soft)]'
+                    }`}
+                  >
+                    Com dúvidas marcadas ({attentionCounts.comDuvidas})
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={attentionFilter === 'erros_ou_duvidas'}
+                    onClick={() => setAttentionFilter('erros_ou_duvidas')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      attentionFilter === 'erros_ou_duvidas'
+                        ? 'bg-[var(--es-btn-blue)] text-white'
+                        : 'border border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+                    }`}
+                  >
+                    Com erros ou dúvidas ({attentionCounts.comErrosOuDuvidas})
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="text-xs font-semibold text-[var(--es-muted)] tabular-nums">
+                    Exibindo {filteredStudents.length} de {studentProgressList.length}{' '}
+                    {studentProgressList.length === 1 ? 'estudante' : 'estudantes'}
+                  </p>
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={handleClearStudentFilters}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+                    >
+                      <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Limpar filtros</span>
+                    </button>
+                  )}
+              </div>
+            </div>
           </div>
 
           {/* KPIs */}
@@ -965,7 +1598,9 @@ export function ProfessorView({
             <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4 space-y-1">
               <p className="text-xs font-semibold text-[var(--es-muted)] flex items-center gap-1.5">
                 <Users className="h-3.5 w-3.5 text-[var(--es-blue)]" aria-hidden="true" />
-                <span>Estudantes com histórico</span>
+                <span>
+                  {hasActiveFilters ? 'Estudantes no filtro' : 'Estudantes com histórico'}
+                </span>
               </p>
               <p className="text-2xl font-extrabold text-[var(--es-blue-dark)] tabular-nums">
                 {analytics.totalStudents}
@@ -1016,6 +1651,24 @@ export function ProfessorView({
                 Assim que os estudantes autorizados responderem aos desafios em 3D, ao alfabeto A–Z
                 ou ao quiz na conta deles, os dados aparecerão aqui automaticamente.
               </p>
+            </div>
+          ) : filteredStudents.length === 0 ? (
+            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-8 text-center space-y-3">
+              <Search className="h-8 w-8 mx-auto text-[var(--es-muted)]" aria-hidden="true" />
+              <h3 className="text-base font-bold text-[var(--es-blue-dark)]">
+                Nenhum estudante encontrado com os filtros atuais
+              </h3>
+              <p className="text-xs sm:text-sm text-[var(--es-muted)] max-w-lg mx-auto">
+                Ajuste a busca, a turma, a etapa ou o filtro de atenção para visualizar os registros.
+              </p>
+              <button
+                type="button"
+                onClick={handleClearStudentFilters}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-blue-soft)] px-4 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:brightness-95 cursor-pointer"
+              >
+                <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Limpar filtros</span>
+              </button>
             </div>
           ) : (
             <>
@@ -1125,11 +1778,16 @@ export function ProfessorView({
 
               {/* Historico individual */}
               <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 space-y-3">
-                <h3 className="text-base font-extrabold text-[var(--es-blue-dark)]">
-                  Progresso Individual por Estudante
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-base font-extrabold text-[var(--es-blue-dark)]">
+                    Progresso Individual por Estudante
+                  </h3>
+                  <p className="text-xs text-[var(--es-muted)]">
+                    Clique em um estudante para abrir todas as dúvidas, letras praticadas e erros do quiz.
+                  </p>
+                </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[680px] text-left text-xs sm:text-sm border-collapse">
+                  <table className="w-full min-w-[760px] text-left text-xs sm:text-sm border-collapse">
                     <thead>
                       <tr className="border-b border-[var(--es-border)] text-xs font-bold text-[var(--es-blue-dark)]">
                         <th className="py-2.5 pr-4">Estudante</th>
@@ -1137,32 +1795,43 @@ export function ProfessorView({
                         <th className="py-2.5 pr-4">Sinais 3D</th>
                         <th className="py-2.5 pr-4">Alfabeto A–Z</th>
                         <th className="py-2.5 pr-4">Quiz</th>
-                        <th className="py-2.5">Pontos de dúvida</th>
+                        <th className="py-2.5 pr-4">Pontos de dúvida</th>
+                        <th className="py-2.5 text-right">Detalhes</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--es-border)]">
-                      {studentProgressList.map((sp) => {
+                      {filteredStudents.map((sp) => {
                         const signTotal = sp.signCorrectIds.length + sp.signWrongIds.length;
                         const quizTotal = sp.quizCorrectIds.length + sp.quizWrongIds.length;
-                        const doubtLabels = Array.from(
+                        const uniqueDoubtEvents = Array.from(
                           new Set([...sp.signDoubtMarks, ...sp.signErrorEvents])
-                        )
+                        );
+                        const doubtLabels = uniqueDoubtEvents
                           .slice(0, 4)
-                          .map((ev) => {
-                            const resolved = analytics.resolveSignStageLabel(ev);
-                            return resolved.title;
-                          });
+                          .map((ev) => analytics.resolveSignStageLabel(ev).title);
+                        const extraDoubtCount = Math.max(0, uniqueDoubtEvents.length - 4);
+                        const overallAcc = getStudentOverallAccuracy(sp);
 
                         return (
-                          <tr key={sp.uid}>
+                          <tr
+                            key={sp.uid}
+                            onClick={(e) => {
+                              const target = e.target as HTMLElement | null;
+                              if (target?.closest('button, a')) return;
+                              setSelectedStudentUid(sp.uid);
+                            }}
+                            className="hover:bg-[var(--es-bg)] transition-colors cursor-pointer"
+                          >
                             <td className="py-3 pr-4 font-bold text-[var(--es-blue-dark)]">
                               <div>{sp.displayName}</div>
-                              {sp.updatedAtIso && (
-                                <div className="text-[11px] font-normal text-[var(--es-muted)]">
-                                  Atualizado em{' '}
-                                  {new Date(sp.updatedAtIso).toLocaleDateString('pt-BR')}
-                                </div>
-                              )}
+                              <div className="text-[11px] font-normal text-[var(--es-muted)] tabular-nums">
+                                {overallAcc !== null
+                                  ? `Acerto geral: ${Math.round(overallAcc * 100)}%`
+                                  : 'Sem respostas avaliadas'}
+                                {sp.updatedAtIso
+                                  ? ` · ${new Date(sp.updatedAtIso).toLocaleDateString('pt-BR')}`
+                                  : ''}
+                              </div>
                             </td>
                             <td className="py-3 pr-4 text-xs text-[var(--es-muted)]">
                               {sp.turmaNome || 'Sem turma'} · {sp.etapa}
@@ -1176,8 +1845,30 @@ export function ProfessorView({
                             <td className="py-3 pr-4 font-semibold tabular-nums">
                               {sp.quizCorrectIds.length} / {quizTotal}
                             </td>
-                            <td className="py-3 text-xs text-[var(--es-text)]">
-                              {doubtLabels.length > 0 ? doubtLabels.join(', ') : 'Sem dúvidas marcadas'}
+                            <td className="py-3 pr-4 text-xs text-[var(--es-text)]">
+                              {doubtLabels.length > 0 ? (
+                                <span>
+                                  {doubtLabels.join(', ')}
+                                  {extraDoubtCount > 0 && (
+                                    <span className="ml-1.5 font-bold text-[var(--es-amber-text)] tabular-nums">
+                                      +{extraDoubtCount}
+                                    </span>
+                                  )}
+                                </span>
+                              ) : (
+                                'Sem dúvidas marcadas'
+                              )}
+                            </td>
+                            <td className="py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedStudentUid(sp.uid)}
+                                aria-label={`Ver detalhes de ${sp.displayName}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Ver detalhes</span>
+                              </button>
                             </td>
                           </tr>
                         );
@@ -1329,11 +2020,38 @@ export function ProfessorView({
               className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-sm text-[var(--es-text)]"
             >
               <option value="">Nenhum conteúdo vinculado</option>
-              {libraryItems.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.categoria} — {i.titulo}
-                </option>
-              ))}
+              {(() => {
+                const favSet = new Set(favoriteLibraryIds);
+                const favItems = libraryItems.filter((i) => favSet.has(i.id));
+                const otherItems = libraryItems.filter((i) => !favSet.has(i.id));
+                if (favItems.length === 0) {
+                  return libraryItems.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.categoria} — {i.titulo}
+                    </option>
+                  ));
+                }
+                return (
+                  <>
+                    <optgroup label="Favoritos da Biblioteca">
+                      {favItems.map((i) => (
+                        <option key={i.id} value={i.id}>
+                          ★ {i.categoria} — {i.titulo}
+                        </option>
+                      ))}
+                    </optgroup>
+                    {otherItems.length > 0 && (
+                      <optgroup label="Todos os conteúdos">
+                        {otherItems.map((i) => (
+                          <option key={i.id} value={i.id}>
+                            {i.categoria} — {i.titulo}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </>
+                );
+              })()}
             </select>
           </div>
 
@@ -1516,6 +2234,33 @@ export function ProfessorView({
           </div>
         </div>
       )}
+
+      <StudentDetailModal
+        student={selectedStudent}
+        quizzes={quizzes}
+        resolveSignStageLabel={resolveSignStageLabel}
+        onClose={() => setSelectedStudentUid(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(planPendingDelete)}
+        title="Excluir plano de aula?"
+        description="Este plano será removido permanentemente da sua lista e deixará de aparecer para os estudantes."
+        itemLabel={
+          planPendingDelete
+            ? `${planPendingDelete.titulo} (${planPendingDelete.disciplina} · ${planPendingDelete.etapa})`
+            : undefined
+        }
+        confirmLabel="Excluir plano"
+        loading={deletingPlan}
+        onConfirm={handleConfirmDeletePlan}
+        onCancel={() => {
+          if (!deletingPlan) setPlanPendingDelete(null);
+        }}
+      />
     </section>
+
+    <ProfessorPrintSheet target={printTarget} profConta={profConta} />
+    </>
   );
 }

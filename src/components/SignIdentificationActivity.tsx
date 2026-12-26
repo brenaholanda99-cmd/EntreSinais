@@ -12,6 +12,7 @@ import {
   MonitorPlay,
   RotateCcw,
   Sparkles,
+  Type,
   Video,
   XCircle,
 } from 'lucide-react';
@@ -25,6 +26,12 @@ import { YouTubeVideoCard } from './YouTubeVideoCard';
 
 const SignMotionPlayer = lazy(() =>
   import('./SignMotionPlayer').then((m) => ({ default: m.SignMotionPlayer }))
+);
+
+const FingerspellingTranslator = lazy(() =>
+  import('./FingerspellingTranslator').then((m) => ({
+    default: m.FingerspellingTranslator,
+  }))
 );
 
 function SignPlayerFallback() {
@@ -51,7 +58,7 @@ interface SignIdentificationActivityProps {
   onRecordAlphabetAttempt?: (entryId: string, letter: string, isCorrect: boolean) => void;
 }
 
-type PracticeMode = 'desafio' | 'alfabeto' | 'guia';
+type PracticeMode = 'desafio' | 'alfabeto' | 'soletrar' | 'guia';
 type AlphabetSubMode = 'explorar' | 'treino';
 
 export function SignIdentificationActivity({
@@ -317,7 +324,12 @@ export function SignIdentificationActivity({
               aria-controls="sinais-panel-desafio"
               tabIndex={mode === 'desafio' ? 0 : -1}
               onKeyDown={(e) =>
-                handleTabListKeyDown(e, ['desafio', 'alfabeto', 'guia'] as const, 'desafio', setMode)
+                handleTabListKeyDown(
+                  e,
+                  ['desafio', 'alfabeto', 'soletrar', 'guia'] as const,
+                  'desafio',
+                  setMode
+                )
               }
               onClick={() => setMode('desafio')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
@@ -337,7 +349,12 @@ export function SignIdentificationActivity({
               aria-controls="sinais-panel-alfabeto"
               tabIndex={mode === 'alfabeto' ? 0 : -1}
               onKeyDown={(e) =>
-                handleTabListKeyDown(e, ['desafio', 'alfabeto', 'guia'] as const, 'alfabeto', setMode)
+                handleTabListKeyDown(
+                  e,
+                  ['desafio', 'alfabeto', 'soletrar', 'guia'] as const,
+                  'alfabeto',
+                  setMode
+                )
               }
               onClick={() => setMode('alfabeto')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
@@ -350,6 +367,31 @@ export function SignIdentificationActivity({
               <span>Alfabeto A–Z (26)</span>
             </button>
             <button
+              id="sinais-tab-soletrar"
+              type="button"
+              role="tab"
+              aria-selected={mode === 'soletrar'}
+              aria-controls="sinais-panel-soletrar"
+              tabIndex={mode === 'soletrar' ? 0 : -1}
+              onKeyDown={(e) =>
+                handleTabListKeyDown(
+                  e,
+                  ['desafio', 'alfabeto', 'soletrar', 'guia'] as const,
+                  'soletrar',
+                  setMode
+                )
+              }
+              onClick={() => setMode('soletrar')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                mode === 'soletrar'
+                  ? 'bg-[var(--es-btn-blue)] text-white'
+                  : 'text-[var(--es-text)] hover:bg-[var(--es-surface)]'
+              }`}
+            >
+              <Type className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Soletrar nomes</span>
+            </button>
+            <button
               id="sinais-tab-guia"
               type="button"
               role="tab"
@@ -357,7 +399,12 @@ export function SignIdentificationActivity({
               aria-controls="sinais-panel-guia"
               tabIndex={mode === 'guia' ? 0 : -1}
               onKeyDown={(e) =>
-                handleTabListKeyDown(e, ['desafio', 'alfabeto', 'guia'] as const, 'guia', setMode)
+                handleTabListKeyDown(
+                  e,
+                  ['desafio', 'alfabeto', 'soletrar', 'guia'] as const,
+                  'guia',
+                  setMode
+                )
               }
               onClick={() => setMode('guia')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
@@ -371,14 +418,16 @@ export function SignIdentificationActivity({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={handleProjectContent}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <MonitorPlay className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{mode === 'alfabeto' ? 'Projetar alfabeto' : 'Projetar sinais'}</span>
-          </button>
+          {mode !== 'soletrar' && (
+            <button
+              type="button"
+              onClick={handleProjectContent}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <MonitorPlay className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{mode === 'alfabeto' ? 'Projetar alfabeto' : 'Projetar sinais'}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1045,6 +1094,19 @@ export function SignIdentificationActivity({
               </article>
             );
           })}
+        </div>
+      )}
+
+      {/* ABA: SOLETRADOR ANIMADO DE NOMES / PALAVRAS (DATILOLOGIA) */}
+      {mode === 'soletrar' && (
+        <div
+          id="sinais-panel-soletrar"
+          role="tabpanel"
+          aria-labelledby="sinais-tab-soletrar"
+        >
+          <Suspense fallback={<SignPlayerFallback />}>
+            <FingerspellingTranslator onProject={onProject} />
+          </Suspense>
         </div>
       )}
     </section>

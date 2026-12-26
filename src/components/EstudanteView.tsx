@@ -1,5 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
+  Bell,
+  Check,
   CheckCircle2,
   ExternalLink,
   HelpCircle,
@@ -55,6 +57,57 @@ interface EstudanteViewProps {
 
 type QuizScope = 'atribuidas' | 'todas';
 
+const RECENT_RELEASE_DAYS = 7;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+function getSeenPlansStorageKey(uid?: string): string {
+  return `entresinais_seen_plans_v1_${uid || 'local'}`;
+}
+
+function readSeenPlanIds(uid?: string): Set<string> | null {
+  try {
+    const raw = localStorage.getItem(getSeenPlansStorageKey(uid));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSeenPlanIds(uid: string | undefined, ids: Set<string>): void {
+  try {
+    localStorage.setItem(getSeenPlansStorageKey(uid), JSON.stringify(Array.from(ids)));
+  } catch {
+    // Ignora erro de modo privado restrito
+  }
+}
+
+function isWithinRecentWindow(iso?: string): boolean {
+  if (!iso) return false;
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return false;
+  return Date.now() - ts <= RECENT_RELEASE_DAYS * MS_PER_DAY;
+}
+
+function formatReleaseDateLabel(iso?: string, fallback?: string): string {
+  if (iso) {
+    const d = new Date(iso);
+    if (!Number.isNaN(d.getTime())) {
+      const diffMs = Date.now() - d.getTime();
+      const diffDays = Math.floor(diffMs / MS_PER_DAY);
+      if (diffDays <= 0) return 'Liberada hoje';
+      if (diffDays === 1) return 'Liberada ontem';
+      if (diffDays <= 6) return `Há ${diffDays} dias`;
+      return `Liberada em ${d.toLocaleDateString('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+      })}`;
+    }
+  }
+  return fallback && fallback !== 'Exemplo do sistema' ? fallback : '';
+}
+
 export function EstudanteView({
   planos,
   libraryItems,
@@ -86,6 +139,38 @@ export function EstudanteView({
   const [showQuizVideo, setShowQuizVideo] = useState(false);
   const [localQuizResults, setLocalQuizResults] = useState<Record<string, boolean>>({});
   const [openActivityVideoId, setOpenActivityVideoId] = useState<string | null>(null);
+  const studentStorageUid = isPersistedStudent ? studentProgress?.uid : undefined;
+  const [seenPlanIds, setSeenPlanIds] = useState<Set<string> | null>(() =>
+    readSeenPlanIds(studentStorageUid)
+  );
+
+  useEffect(() => {
+    setSeenPlanIds(readSeenPlanIds(studentStorageUid));
+  }, [studentStorageUid]);
+
+  const markPlanAsSeen = (planId: string) => {
+    if (isTeacherPreview) return;
+    setSeenPlanIds((prev) => {
+      const next = new Set(prev ?? []);
+      next.add(planId);
+      writeSeenPlanIds(studentStorageUid, next);
+      return next;
+    });
+  };
+
+  const markAllReleasedAsSeen = () => {
+    if (isTeacherPreview) return;
+    const next = new Set(seenPlanIds ?? []);
+    for (const plan of releasedPlans) next.add(plan.id);
+    setSeenPlanIds(next);
+    writeSeenPlanIds(studentStorageUid, next);
+  };
+
+  const isPlanHighlighted = (plan: LessonPlan): boolean => {
+    if (isTeacherPreview) return isWithinRecentWindow(plan.updatedAtIso);
+    if (seenPlanIds === null) return isWithinRecentWindow(plan.updatedAtIso);
+    return !seenPlanIds.has(plan.id);
+  };
 
   const quizSessionResults = useMemo(() => {
     if (isPersistedStudent && studentProgress) {
@@ -102,10 +187,35 @@ export function EstudanteView({
     [planos]
   );
 
-  const atribuicoes = useMemo(
-    () => releasedPlans.filter((p) => !etapaFiltro || p.etapa === etapaFiltro),
-    [releasedPlans, etapaFiltro]
+  const unseenPlans = useMemo(
+    () =>
+      isTeacherPreview
+        ? []
+        : releasedPlans.filter((p) =>
+            seenPlanIds === null ? isWithinRecentWindow(p.updatedAtIso) : !seenPlanIds.has(p.id)
+          ),
+    [releasedPlans, seenPlanIds, isTeacherPreview]
   );
+
+  const atribuicoes = useMemo(() => {
+    const filtered = releasedPlans.filter((p) => !etapaFiltro || p.etapa === etapaFiltro);
+    return [...filtered].sort((a, b) => {
+      const aNew = isTeacherPreview
+        ? isWithinRecentWindow(a.updatedAtIso)
+        : seenPlanIds === null
+          ? isWithinRecentWindow(a.updatedAtIso)
+          : !seenPlanIds.has(a.id);
+      const bNew = isTeacherPreview
+        ? isWithinRecentWindow(b.updatedAtIso)
+        : seenPlanIds === null
+          ? isWithinRecentWindow(b.updatedAtIso)
+          : !seenPlanIds.has(b.id);
+      if (aNew !== bNew) return aNew ? -1 : 1;
+      const aTs = a.updatedAtIso ? new Date(a.updatedAtIso).getTime() : 0;
+      const bTs = b.updatedAtIso ? new Date(b.updatedAtIso).getTime() : 0;
+      return bTs - aTs;
+    });
+  }, [releasedPlans, etapaFiltro, seenPlanIds, isTeacherPreview]);
 
   const filteredQuizzes = useMemo(() => {
     const byStage = quizzes.filter((q) => !etapaFiltro || q.etapa === etapaFiltro);
@@ -230,18 +340,17 @@ export function EstudanteView({
   };
 
   return (
-    <section aria-labelledby="titulo-estudante" className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <section aria-labelledby="titulo-estudante" className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1
             id="titulo-estudante"
             className="text-2xl sm:text-3xl font-extrabold text-[var(--es-blue-dark)] tracking-tight"
           >
-            Espaço do Estudante — Atividades e Quizzes
+            Espaço do Estudante
           </h1>
-          <p className="mt-1.5 text-sm sm:text-base text-[var(--es-muted)] max-w-2xl">
-            Pratique com o quiz baseado nos vídeos das aulas atribuídas pelo professor e fixe sinais
-            básicos do cotidiano escolar na atividade visual com imagens.
+          <p className="mt-1 text-sm text-[var(--es-muted)]">
+            Pratique com quizzes das aulas liberadas e treine sinais em 3D.
           </p>
         </div>
 
@@ -293,15 +402,72 @@ export function EstudanteView({
         </div>
       )}
 
+      {unseenPlans.length > 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--es-amber)] bg-[var(--es-amber-soft)] px-4 py-3 text-sm text-[var(--es-text)]"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Bell className="h-4 w-4 mt-0.5 shrink-0 text-[var(--es-amber-text)]" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-extrabold text-[var(--es-amber-text)]">
+                {unseenPlans.length === 1
+                  ? '1 nova atividade liberada pelo professor'
+                  : `${unseenPlans.length} novas atividades liberadas pelo professor`}
+              </p>
+              <p className="text-xs text-[var(--es-text)] truncate">
+                {unseenPlans
+                  .slice(0, 2)
+                  .map((p) => p.titulo)
+                  .join(' · ')}
+                {unseenPlans.length > 2 ? ` e mais ${unseenPlans.length - 2}` : ''}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                document
+                  .getElementById('atividades-liberadas')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }
+              className="rounded-lg bg-[var(--es-btn-blue)] px-3 py-1.5 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] cursor-pointer whitespace-nowrap"
+            >
+              Ver agora
+            </button>
+            <button
+              type="button"
+              onClick={markAllReleasedAsSeen}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-1.5 text-xs font-bold text-[var(--es-text)] hover:bg-[var(--es-blue-soft)] cursor-pointer whitespace-nowrap"
+            >
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Marcar como vistas</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Bloco 1: Atividades Atribuídas + Quiz Baseado nos Vídeos */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[0.9fr_1.15fr] items-start">
         {/* Atividades atribuídas */}
-        <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-4">
-          <div>
-            <p className="text-xs font-semibold text-[var(--es-blue)]">Trilha Autorizada da Turma</p>
-            <h2 className="mt-0.5 text-lg font-extrabold text-[var(--es-blue-dark)]">
-              Atividades liberadas pelo professor
-            </h2>
+        <div
+          id="atividades-liberadas"
+          className="scroll-mt-24 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-4"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-[var(--es-blue)]">Trilha Autorizada da Turma</p>
+              <h2 className="mt-0.5 text-lg font-extrabold text-[var(--es-blue-dark)]">
+                Atividades liberadas pelo professor
+              </h2>
+            </div>
+            {unseenPlans.length > 0 && (
+              <span className="text-xs font-extrabold text-[var(--es-amber-text)] tabular-nums">
+                {unseenPlans.length} {unseenPlans.length === 1 ? 'nova' : 'novas'}
+              </span>
+            )}
           </div>
 
           {atribuicoes.length === 0 ? (
@@ -319,23 +485,47 @@ export function EstudanteView({
               {atribuicoes.map((ativ) => {
                 const videos = getActivityVideos(ativ);
                 const isExpanded = openActivityVideoId === ativ.id;
+                const isNew = isPlanHighlighted(ativ);
+                const releaseLabel = formatReleaseDateLabel(ativ.updatedAtIso, ativ.criadoEm);
 
                 return (
                   <div
                     key={ativ.id}
-                    className="rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] p-4 space-y-2.5"
+                    className={`rounded-xl border p-4 space-y-2.5 transition-colors ${
+                      isNew
+                        ? 'border-[var(--es-amber)] bg-[var(--es-amber-soft)]/35'
+                        : 'border-[var(--es-border)] bg-[var(--es-bg)]'
+                    }`}
                   >
-                    <p className="text-xs font-semibold text-[var(--es-muted)]">
-                      {ativ.disciplina} <span aria-hidden="true">·</span> {ativ.etapa}{' '}
-                      <span aria-hidden="true">·</span> {ativ.serie}
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <p className="font-semibold text-[var(--es-muted)]">
+                        {ativ.disciplina} <span aria-hidden="true">·</span> {ativ.etapa}{' '}
+                        <span aria-hidden="true">·</span> {ativ.serie}
+                      </p>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isNew && (
+                          <span className="inline-flex items-center gap-1 font-extrabold text-[var(--es-amber-text)]">
+                            <Bell className="h-3 w-3" aria-hidden="true" />
+                            <span>{isTeacherPreview ? 'Recente' : 'Nova'}</span>
+                          </span>
+                        )}
+                        {releaseLabel && (
+                          <span className="font-medium text-[var(--es-muted)] tabular-nums">
+                            {releaseLabel}
+                          </span>
+                        )}
+                      </div>
+                    </div>
                     <h3 className="text-base font-bold text-[var(--es-blue-dark)]">{ativ.titulo}</h3>
                     <p className="text-sm text-[var(--es-muted)]">{ativ.tema}</p>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() => handleOpenActivityGuide(ativ)}
+                        onClick={() => {
+                          markPlanAsSeen(ativ.id);
+                          handleOpenActivityGuide(ativ);
+                        }}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--es-btn-blue)] px-3 py-1.5 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer whitespace-nowrap"
                       >
                         <MonitorPlay className="h-3.5 w-3.5" aria-hidden="true" />
@@ -346,7 +536,10 @@ export function EstudanteView({
                         <>
                           <button
                             type="button"
-                            onClick={() => setOpenActivityVideoId(isExpanded ? null : ativ.id)}
+                            onClick={() => {
+                              markPlanAsSeen(ativ.id);
+                              setOpenActivityVideoId(isExpanded ? null : ativ.id);
+                            }}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer whitespace-nowrap"
                           >
                             <Video className="h-3.5 w-3.5" aria-hidden="true" />
@@ -357,12 +550,24 @@ export function EstudanteView({
                             href={videos[0].url}
                             target="_blank"
                             rel="noopener noreferrer"
+                            onClick={() => markPlanAsSeen(ativ.id)}
                             className="inline-flex items-center gap-1 text-xs font-bold text-[var(--es-blue-dark)] underline underline-offset-2 ml-1"
                           >
                             <span>YouTube</span>
                             <ExternalLink className="h-3 w-3" aria-hidden="true" />
                           </a>
                         </>
+                      )}
+
+                      {isNew && !isTeacherPreview && (
+                        <button
+                          type="button"
+                          onClick={() => markPlanAsSeen(ativ.id)}
+                          className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-[var(--es-muted)] hover:text-[var(--es-blue-dark)] cursor-pointer whitespace-nowrap"
+                        >
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Marcar vista</span>
+                        </button>
                       )}
                     </div>
 

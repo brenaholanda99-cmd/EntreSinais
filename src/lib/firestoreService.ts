@@ -437,6 +437,10 @@ export async function fetchLessonPlansForRole(role: AccountRole): Promise<Lesson
         liberadaParaAlunos: Boolean(data.liberadaParaAlunos),
         autorizadoPor: String(data.autorizadoPor || ''),
         ownerId: String(data.ownerId || ''),
+        updatedAtIso: (() => {
+          const ts = (data.updatedAt ?? data.createdAt) as { toDate?: () => Date } | undefined;
+          return ts && typeof ts.toDate === 'function' ? ts.toDate().toISOString() : undefined;
+        })(),
       };
     });
   } catch (error) {
@@ -487,6 +491,7 @@ export async function saveLessonPlanToFirestore(
     ...plan,
     id: safeId,
     ownerId: plan.ownerId || ownerUid,
+    updatedAtIso: new Date().toISOString(),
   };
 }
 

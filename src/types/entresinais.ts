@@ -88,6 +88,7 @@ export interface LessonPlan {
   liberadaParaAlunos: boolean;
   autorizadoPor?: string;
   ownerId?: string;
+  updatedAtIso?: string;
 }
 
 export interface QuizQuestion {

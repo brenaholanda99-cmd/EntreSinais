@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, MonitorPlay, Plus, Search, Video, X } from 'lucide-react';
+import { ExternalLink, MonitorPlay, Plus, Search, Star, Video, X } from 'lucide-react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import type { LibraryItem, ProjectionPayload, YouTubeVideoRef } from '../types/entresinais';
 import { buildYouTubeWatchUrl, extractYouTubeId } from '../utils/youtube';
@@ -8,6 +8,8 @@ import { YouTubeVideoCard } from './YouTubeVideoCard';
 interface BibliotecaViewProps {
   items: LibraryItem[];
   customVideosMap: Record<string, YouTubeVideoRef[]>;
+  favoriteIds?: string[];
+  onToggleFavorite?: (itemId: string) => void;
   onAddCustomVideo: (itemId: string, video: YouTubeVideoRef) => Promise<boolean> | void;
   onRemoveCustomVideo: (itemId: string, videoId: string) => Promise<boolean> | void;
   onProject: (payload: ProjectionPayload) => void;
@@ -30,6 +32,8 @@ const CATEGORIES = [
 export function BibliotecaView({
   items,
   customVideosMap,
+  favoriteIds = [],
+  onToggleFavorite,
   onAddCustomVideo,
   onRemoveCustomVideo,
   onProject,
@@ -40,6 +44,7 @@ export function BibliotecaView({
   const [categoria, setCategoria] = useState('');
   const [etapa, setEtapa] = useState('');
   const [nivel, setNivel] = useState('');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
 
   const [newVideoUrl, setNewVideoUrl] = useState('');
@@ -65,9 +70,12 @@ export function BibliotecaView({
     };
   }, [selectedItemId]);
 
+  const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+
   const filtered = useMemo(() => {
     const termo = busca.trim().toLowerCase();
-    return items.filter((item) => {
+    const matched = items.filter((item) => {
+      if (onlyFavorites && !favoriteSet.has(item.id)) return false;
       const matchText =
         !termo ||
         item.titulo.toLowerCase().includes(termo) ||
@@ -80,7 +88,12 @@ export function BibliotecaView({
       const matchNivel = !nivel || item.nivel === nivel;
       return matchText && matchCat && matchEtapa && matchNivel;
     });
-  }, [items, busca, categoria, etapa, nivel]);
+    return [...matched].sort((a, b) => {
+      const aFav = favoriteSet.has(a.id) ? 1 : 0;
+      const bFav = favoriteSet.has(b.id) ? 1 : 0;
+      return bFav - aFav;
+    });
+  }, [items, busca, categoria, etapa, nivel, onlyFavorites, favoriteSet]);
 
   const getAllVideosForItem = (item: LibraryItem): YouTubeVideoRef[] => {
     const extras = customVideosMap[item.id] || [];
@@ -94,6 +107,7 @@ export function BibliotecaView({
     setCategoria('');
     setEtapa('');
     setNivel('');
+    setOnlyFavorites(false);
   };
 
   const handleProjectItem = (item: LibraryItem) => {
@@ -158,13 +172,34 @@ export function BibliotecaView({
             estão começando a trabalhar a Libras em sala.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleResetFilters}
-          className="rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer whitespace-nowrap"
-        >
-          Limpar filtros
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onToggleFavorite && (
+            <button
+              type="button"
+              aria-pressed={onlyFavorites}
+              onClick={() => setOnlyFavorites((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                onlyFavorites
+                  ? 'border-[var(--es-amber)] bg-[var(--es-amber-soft)] text-[var(--es-amber-text)]'
+                  : 'border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)]'
+              }`}
+            >
+              <Star
+                className="h-3.5 w-3.5"
+                fill={onlyFavorites ? 'currentColor' : 'none'}
+                aria-hidden="true"
+              />
+              <span>Favoritos ({favoriteIds.length})</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleResetFilters}
+            className="rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3.5 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Limpar filtros
+          </button>
+        </div>
       </div>
 
       {/* Painel de Filtros */}
@@ -262,10 +297,14 @@ export function BibliotecaView({
       {filtered.length === 0 ? (
         <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-8 text-center">
           <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">
-            Nenhum conteúdo encontrado
+            {onlyFavorites && favoriteIds.length === 0
+              ? 'Nenhum favorito salvo ainda'
+              : 'Nenhum conteúdo encontrado'}
           </h2>
           <p className="mt-1 text-sm text-[var(--es-muted)]">
-            Tente ajustar os filtros ou limpar a busca por palavra-chave.
+            {onlyFavorites && favoriteIds.length === 0
+              ? 'Toque na estrela de qualquer atividade para salvá-la aqui e encontrá-la rapidamente ao montar planos.'
+              : 'Tente ajustar os filtros ou limpar a busca por palavra-chave.'}
           </p>
         </div>
       ) : (
@@ -273,17 +312,46 @@ export function BibliotecaView({
           {filtered.map((item) => {
             const videos = getAllVideosForItem(item);
             const primaryVideo = videos[0];
+            const isFav = favoriteSet.has(item.id);
 
             return (
               <article
                 key={item.id}
-                className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 transition-colors hover:border-[var(--es-blue)]"
+                className={`flex flex-col justify-between gap-4 rounded-xl border bg-[var(--es-surface)] p-5 transition-colors hover:border-[var(--es-blue)] ${
+                  isFav ? 'border-[var(--es-amber)]' : 'border-[var(--es-border)]'
+                }`}
               >
                 <div className="space-y-3">
-                  <p className="text-xs font-semibold text-[var(--es-muted)]">
-                    {item.categoria} <span aria-hidden="true">·</span> {item.etapa}{' '}
-                    <span aria-hidden="true">·</span> {item.nivel}
-                  </p>
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs font-semibold text-[var(--es-muted)]">
+                      {item.categoria} <span aria-hidden="true">·</span> {item.etapa}{' '}
+                      <span aria-hidden="true">·</span> {item.nivel}
+                    </p>
+                    {onToggleFavorite && (
+                      <button
+                        type="button"
+                        aria-pressed={isFav}
+                        aria-label={
+                          isFav
+                            ? `Remover "${item.titulo}" dos favoritos`
+                            : `Salvar "${item.titulo}" nos favoritos`
+                        }
+                        title={isFav ? 'Remover dos favoritos' : 'Salvar nos favoritos'}
+                        onClick={() => onToggleFavorite(item.id)}
+                        className={`shrink-0 rounded-md p-1 transition-colors cursor-pointer ${
+                          isFav
+                            ? 'text-[var(--es-amber-text)] bg-[var(--es-amber-soft)]'
+                            : 'text-[var(--es-muted)] hover:bg-[var(--es-blue-soft)] hover:text-[var(--es-blue-dark)]'
+                        }`}
+                      >
+                        <Star
+                          className="h-4 w-4"
+                          fill={isFav ? 'currentColor' : 'none'}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    )}
+                  </div>
 
                   <h3 className="text-lg font-bold text-[var(--es-blue-dark)] leading-snug">
                     {item.titulo}
@@ -382,15 +450,36 @@ export function BibliotecaView({
                   {selectedItem.titulo}
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedItemId(null)}
-                aria-label="Fechar janela"
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] px-3 py-1.5 text-xs font-bold text-[var(--es-text)] hover:bg-[var(--es-blue-soft)] cursor-pointer shrink-0 whitespace-nowrap"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-                <span>Fechar</span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {onToggleFavorite && (
+                  <button
+                    type="button"
+                    aria-pressed={favoriteSet.has(selectedItem.id)}
+                    onClick={() => onToggleFavorite(selectedItem.id)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      favoriteSet.has(selectedItem.id)
+                        ? 'border-[var(--es-amber)] bg-[var(--es-amber-soft)] text-[var(--es-amber-text)]'
+                        : 'border-[var(--es-border)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+                    }`}
+                  >
+                    <Star
+                      className="h-3.5 w-3.5"
+                      fill={favoriteSet.has(selectedItem.id) ? 'currentColor' : 'none'}
+                      aria-hidden="true"
+                    />
+                    <span>{favoriteSet.has(selectedItem.id) ? 'Favorito' : 'Favoritar'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedItemId(null)}
+                  aria-label="Fechar janela"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] px-3 py-1.5 text-xs font-bold text-[var(--es-text)] hover:bg-[var(--es-blue-soft)] cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                  <span>Fechar</span>
+                </button>
+              </div>
             </div>
 
             <div className="space-y-5">

@@ -125,12 +125,27 @@ body.reduce-motion *::after {
   outline-offset: 2px;
 }
 
+.print-sheet-only {
+  display: none;
+}
+
 @media print {
+  @page {
+    margin: 14mm;
+  }
   .no-print {
     display: none !important;
   }
+  body.print-sheet-active .print-hide-on-sheet {
+    display: none !important;
+  }
+  body.print-sheet-active .print-sheet-only {
+    display: block !important;
+  }
   body {
-    background: #ffffff;
-    color: #000000;
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }

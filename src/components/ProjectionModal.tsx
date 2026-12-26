@@ -40,12 +40,30 @@ export function ProjectionModal({ payload, onClose }: ProjectionModalProps) {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!showVideoMode) {
-        if (e.key === 'ArrowRight' && stepIndex < payload.slides.length - 1) {
-          setStepIndex((i) => i + 1);
-        } else if (e.key === 'ArrowLeft' && stepIndex > 0) {
-          setStepIndex((i) => i - 1);
-        }
+      if (showVideoMode) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      const total = payload.slides.length;
+      if (total <= 1) return;
+
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown') {
+        e.preventDefault();
+        setStepIndex((i) => Math.min(total - 1, i + 1));
+      } else if (e.key === ' ' && tag !== 'BUTTON' && tag !== 'A') {
+        e.preventDefault();
+        setStepIndex((i) => Math.min(total - 1, i + 1));
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+        e.preventDefault();
+        setStepIndex((i) => Math.max(0, i - 1));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        setStepIndex(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        setStepIndex(total - 1);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -53,12 +71,14 @@ export function ProjectionModal({ payload, onClose }: ProjectionModalProps) {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [payload, stepIndex, showVideoMode]);
+  }, [payload, showVideoMode]);
 
   if (!payload) return null;
 
   const hasVideos = payload.videos.length > 0;
   const activeVideo = hasVideos ? payload.videos[selectedVideoIdx] || payload.videos[0] : null;
+  const totalSlides = Math.max(1, payload.slides.length);
+  const progressPct = Math.round(((stepIndex + 1) / totalSlides) * 100);
 
   const handleToggleFullscreen = () => {
     const el = document.getElementById('es-projection-overlay');
@@ -120,6 +140,30 @@ export function ProjectionModal({ payload, onClose }: ProjectionModalProps) {
       </div>
 
       <div className="mx-auto my-auto w-full max-w-4xl rounded-2xl border border-white/25 bg-white/10 p-6 sm:p-10">
+        {!showVideoMode && (
+          <div className="mb-5 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-white/85">
+              <span className="font-mono tabular-nums">
+                Etapa {stepIndex + 1} de {totalSlides}
+              </span>
+              <span className="font-mono tabular-nums text-[#F0B85C]">{progressPct}%</span>
+            </div>
+            <div
+              role="progressbar"
+              aria-valuenow={progressPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Progresso do roteiro projetado"
+              className="h-1.5 w-full overflow-hidden rounded-full bg-white/15"
+            >
+              <div
+                className="h-full rounded-full bg-[#F0B85C] transition-all duration-200"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         <h2
           id="proj-titulo"
           className="text-2xl sm:text-4xl font-extrabold text-[#F0B85C] mb-6 leading-tight [text-wrap:balance]"
@@ -180,7 +224,37 @@ export function ProjectionModal({ payload, onClose }: ProjectionModalProps) {
               {payload.slides[stepIndex] || ''}
             </div>
 
-            <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-white/20 pt-5">
+            {totalSlides > 1 && (
+              <div
+                aria-label="Ir para uma etapa do roteiro"
+                className="mt-6 flex flex-wrap items-center justify-center gap-1.5"
+              >
+                {payload.slides.map((_, idx) => {
+                  const isCurrent = idx === stepIndex;
+                  const isPast = idx < stepIndex;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setStepIndex(idx)}
+                      aria-label={`Ir para etapa ${idx + 1} de ${totalSlides}`}
+                      aria-current={isCurrent ? 'step' : undefined}
+                      className={`h-7 min-w-[28px] rounded-md px-2 font-mono text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                        isCurrent
+                          ? 'bg-[#F0B85C] text-[#1C314B]'
+                          : isPast
+                            ? 'bg-white/25 text-white hover:bg-white/35'
+                            : 'border border-white/25 bg-transparent text-white/75 hover:bg-white/15'
+                      }`}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-white/20 pt-5">
               <button
                 type="button"
                 disabled={stepIndex === 0}
@@ -191,14 +265,16 @@ export function ProjectionModal({ payload, onClose }: ProjectionModalProps) {
                 <span>Etapa anterior</span>
               </button>
 
-              <span className="font-mono text-sm font-semibold tabular-nums text-white/90">
-                Tela {stepIndex + 1} de {payload.slides.length}
-              </span>
+              <p className="text-[11px] font-medium text-white/75 text-center">
+                Atalhos: <span className="font-mono text-white/95">←</span> /{' '}
+                <span className="font-mono text-white/95">→</span> navegar ·{' '}
+                <span className="font-mono text-white/95">Esc</span> sair
+              </p>
 
               <button
                 type="button"
-                disabled={stepIndex >= payload.slides.length - 1}
-                onClick={() => setStepIndex((i) => Math.min(payload.slides.length - 1, i + 1))}
+                disabled={stepIndex >= totalSlides - 1}
+                onClick={() => setStepIndex((i) => Math.min(totalSlides - 1, i + 1))}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#F0B85C] px-4 py-2.5 text-sm font-bold text-[#1C314B] disabled:opacity-40 hover:brightness-95 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
               >
                 <span>Próxima etapa</span>
