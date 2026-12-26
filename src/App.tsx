@@ -83,6 +83,7 @@ import {
   syncSignedInUserProfile,
   toggleLessonPlanAuthorization,
   toggleRoleAssignmentActive,
+  updateSchoolClassInFirestore,
   updateUserRoleByGestor,
 } from './lib/firestoreService';
 import type {
@@ -392,12 +393,18 @@ export default function App() {
       setCustomLibraryVideos(loadedVideos);
 
       if (acc.role === 'estudante') {
-        const ownProg = await fetchOwnStudentProgress(acc);
+        const [ownProg, schoolInfo] = await Promise.all([
+          fetchOwnStudentProgress(acc),
+          fetchSchoolInfo().catch(() => null),
+        ]);
         if (reqId !== workspaceRequestIdRef.current) return;
         studentProgressExistsRef.current = ownProg.exists;
         studentProgressRef.current = ownProg.record;
         setStudentProgress(ownProg.record);
         setQuizIndex(ownProg.record.lastQuizIndex);
+        if (schoolInfo) {
+          setEscola((prev) => ({ ...prev, info: schoolInfo }));
+        }
       } else {
         studentProgressExistsRef.current = false;
         studentProgressRef.current = null;
@@ -413,8 +420,17 @@ export default function App() {
         if (reqId !== workspaceRequestIdRef.current) return;
         setEscola({ info: schoolInfo, turmas: schoolClasses });
         setStudentProgressList(allProgress);
+        setProfConta((prev) => ({
+          ...prev,
+          nome: acc.displayName || prev.nome,
+          escola: schoolInfo.nome || prev.escola,
+        }));
       } else {
         setStudentProgressList([]);
+        setProfConta((prev) => ({
+          ...prev,
+          nome: acc.displayName || prev.nome,
+        }));
       }
 
       if (acc.role === 'gestor') {
@@ -428,10 +444,6 @@ export default function App() {
       }
 
       loadedWorkspaceKeyRef.current = nextKey;
-      setProfConta((prev) => ({
-        ...prev,
-        nome: acc.displayName || prev.nome,
-      }));
     } catch (err) {
       if (reqId !== workspaceRequestIdRef.current) return;
       const msg = formatActionError(err);
@@ -1133,6 +1145,7 @@ export default function App() {
     try {
       await saveSchoolInfo(info, account.uid);
       setEscola((prev) => ({ ...prev, info }));
+      setProfConta((prev) => ({ ...prev, escola: info.nome || prev.escola }));
       showToast('Informações da instituição salvas.');
       return true;
     } catch (err) {
@@ -1147,6 +1160,22 @@ export default function App() {
       await addSchoolClassToFirestore(turma, account.uid);
       setEscola((prev) => ({ ...prev, turmas: [...prev.turmas, turma] }));
       showToast('Turma adicionada.');
+      return true;
+    } catch (err) {
+      showToast(formatActionError(err));
+      return false;
+    }
+  };
+
+  const handleUpdateClass = async (turma: SchoolClass): Promise<boolean> => {
+    if (!account || effectiveRole !== 'gestor') return false;
+    try {
+      await updateSchoolClassInFirestore(turma);
+      setEscola((prev) => ({
+        ...prev,
+        turmas: prev.turmas.map((t) => (t.id === turma.id ? turma : t)),
+      }));
+      showToast('Turma atualizada.');
       return true;
     } catch (err) {
       showToast(formatActionError(err));
@@ -2141,6 +2170,7 @@ export default function App() {
                 favoriteLibraryIds={libraryFavoriteIds}
                 customVideosMap={customLibraryVideos}
                 profConta={profConta}
+                escolaInfo={escola.info}
                 activityConfig={activityConfig}
                 draftFromLibrary={draftFromLibrary}
                 studentProgressList={studentProgressList}
@@ -2170,6 +2200,7 @@ export default function App() {
               quizzes={QUIZZES}
               signItems={SIGN_PRACTICE_ITEMS}
               activityConfig={activityConfig}
+              escolaInfo={escola.info}
               isTeacherPreview={effectiveRole === 'professor' || effectiveRole === 'gestor'}
               quizIndex={quizIndex}
               onChangeQuizIndex={handleChangeQuizIndex}
@@ -2205,6 +2236,7 @@ export default function App() {
               onClearAccessHistory={handleClearAccessHistory}
               onUpdateInfo={handleUpdateSchoolInfo}
               onAddClass={handleAddClass}
+              onUpdateClass={handleUpdateClass}
               onDeleteClass={handleDeleteClass}
             />
           )}
@@ -2298,7 +2330,13 @@ export default function App() {
           <div className="space-y-0.5">
             <p className="text-sm font-extrabold text-[#F0B85C]">EntreSinais</p>
             <p className="text-white/80">
-              Extensão universitária · Educação inclusiva em Libras.
+              {effectiveRole !== 'visitante' && escola.info.nome.trim()
+                ? `${escola.info.nome}${
+                    escola.info.rede || escola.info.uf
+                      ? ` · ${[escola.info.rede, escola.info.uf].filter(Boolean).join(' · ')}`
+                      : ''
+                  }`
+                : 'Extensão universitária · Educação inclusiva em Libras.'}
             </p>
           </div>
           <nav aria-label="Links do rodapé" className="flex flex-wrap items-center gap-4 font-semibold">

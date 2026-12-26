@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  BookOpen,
+  AlertTriangle,
+  BarChart3,
   CheckCircle2,
   FilterX,
+  Pencil,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -11,7 +13,15 @@ import {
   UserPlus,
   Users,
   UserX,
+  X,
 } from 'lucide-react';
+import {
+  computeCurriculumCoverage,
+  computeSchoolParticipationAvg,
+  computeTurmaPlanCounts,
+  normalizeSchoolText as normalizeSearchText,
+} from '../utils/schoolMetrics';
+import { handleTabListKeyDown } from '../utils/tablistKeyboard';
 import type {
   AccountRole,
   AccountStatus,
@@ -25,6 +35,7 @@ import type {
   UserStage,
 } from '../types/entresinais';
 import { ConfirmDialog } from './ConfirmDialog';
+import { EscolaIndicadoresTab } from './escola/EscolaIndicadoresTab';
 
 interface EscolaViewProps {
   escola: SchoolState;
@@ -55,6 +66,7 @@ interface EscolaViewProps {
   onClearAccessHistory: () => Promise<boolean | void>;
   onUpdateInfo: (info: SchoolInfo) => Promise<boolean | void> | void;
   onAddClass: (turma: SchoolClass) => Promise<boolean | void> | void;
+  onUpdateClass?: (turma: SchoolClass) => Promise<boolean | void> | void;
   onDeleteClass: (id: string) => Promise<boolean | void> | void;
 }
 
@@ -69,6 +81,8 @@ type AccountHistoryFilter = 'todos' | 'autorizados' | 'recusados_bloqueados';
 type RoleFilter = 'todos' | 'gestor' | 'professor' | 'estudante';
 type AssignmentStatusFilter = 'todos' | 'ativos' | 'inativos';
 type AssignMode = 'individual' | 'lote';
+type EscolaTabId = 'acessos' | 'indicadores' | 'turmas';
+type TurmaCoverageFilter = 'todos' | 'com_plano' | 'sem_plano';
 
 interface PendingDeleteAction {
   title: string;
@@ -79,14 +93,6 @@ interface PendingDeleteAction {
 }
 
 const EMAIL_EXTRACT_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
-
-function normalizeSearchText(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
-}
 
 function deriveNameFromEmail(email: string): string {
   const local = email.split('@')[0] || 'Integrante';
@@ -165,60 +171,42 @@ export function EscolaView({
   onClearAccessHistory,
   onUpdateInfo,
   onAddClass,
+  onUpdateClass,
   onDeleteClass,
 }: EscolaViewProps) {
+  const [activeTab, setActiveTab] = useState<EscolaTabId>('acessos');
   const [nome, setNome] = useState(escola.info.nome);
   const [rede, setRede] = useState(escola.info.rede);
   const [uf, setUf] = useState(escola.info.uf);
 
-  const curriculumCoverage = useMemo(() => {
-    const stagesOrder: SchoolStage[] = ['Fundamental I', 'Fundamental II', 'Ensino Médio'];
-    const byStage = stagesOrder.map((etapa) => {
-      const items = planos.filter((p) => p.etapa === etapa);
-      const released = items.filter((p) => p.liberadaParaAlunos).length;
-      const blocked = items.length - released;
-      return { etapa, total: items.length, released, blocked };
-    });
-
-    const disciplineMap = new Map<string, { disciplina: string; total: number; released: number; blocked: number }>();
-    for (const plan of planos) {
-      const label = plan.disciplina.trim() || 'Interdisciplinar';
-      const key = label.toLowerCase();
-      const entry = disciplineMap.get(key) || {
-        disciplina: label,
-        total: 0,
-        released: 0,
-        blocked: 0,
-      };
-      entry.total += 1;
-      if (plan.liberadaParaAlunos) entry.released += 1;
-      else entry.blocked += 1;
-      disciplineMap.set(key, entry);
-    }
-
-    const byDiscipline = Array.from(disciplineMap.values()).sort(
-      (a, b) => b.total - a.total || b.released - a.released || a.disciplina.localeCompare(b.disciplina, 'pt-BR')
-    );
-
-    const totalReleased = planos.filter((p) => p.liberadaParaAlunos).length;
-    const totalBlocked = planos.length - totalReleased;
-    const maxDisciplineTotal = byDiscipline[0]?.total || 1;
-    const maxStageTotal = Math.max(1, ...byStage.map((s) => s.total));
-
-    return {
-      byStage,
-      byDiscipline,
-      totalReleased,
-      totalBlocked,
-      maxDisciplineTotal,
-      maxStageTotal,
-    };
-  }, [planos]);
+  const curriculumCoverage = useMemo(() => computeCurriculumCoverage(planos), [planos]);
 
   const [turmaNome, setTurmaNome] = useState('');
   const [turmaEtapa, setTurmaEtapa] = useState<SchoolStage>('Fundamental I');
   const [turmaDocente, setTurmaDocente] = useState('');
   const [turmaDisciplina, setTurmaDisciplina] = useState('');
+  const [turmaParticipacao, setTurmaParticipacao] = useState('75');
+  const [editingTurmaId, setEditingTurmaId] = useState<string | null>(null);
+
+  // Filtros da tabela de turmas
+  const [turmaSearch, setTurmaSearch] = useState('');
+  const [turmaEtapaFilter, setTurmaEtapaFilter] = useState<'' | SchoolStage>('');
+  const [turmaCoverageFilter, setTurmaCoverageFilter] = useState<TurmaCoverageFilter>('todos');
+
+  // Edição inline de turma/etapa no histórico de usuários
+  const [editingUserUid, setEditingUserUid] = useState<string | null>(null);
+  const [editUserTurma, setEditUserTurma] = useState('');
+  const [editUserEtapa, setEditUserEtapa] = useState<UserStage>('Fundamental II');
+  const [savingUserEdit, setSavingUserEdit] = useState(false);
+
+  // Aprovação em lote nos pedidos pendentes
+  const [selectedPendingUids, setSelectedPendingUids] = useState<string[]>([]);
+  const [batchApproveTurma, setBatchApproveTurma] = useState('');
+  const [batchApproveEtapa, setBatchApproveEtapa] = useState<UserStage>('Fundamental II');
+  const [batchApproveProgress, setBatchApproveProgress] = useState<{
+    current: number;
+    total: number;
+  } | null>(null);
 
   // Designação de perfis (Gestor)
   const [assignMode, setAssignMode] = useState<AssignMode>('individual');
@@ -261,12 +249,7 @@ export function EscolaView({
   const [savingTurma, setSavingTurma] = useState(false);
 
   const docentesUnicos = new Set(escola.turmas.map((t) => t.docente.trim().toLowerCase())).size;
-  const mediaParticipacao = escola.turmas.length
-    ? Math.round(
-        escola.turmas.reduce((acc, t) => acc + (Number.parseInt(t.participacao, 10) || 0), 0) /
-          escola.turmas.length
-      )
-    : 0;
+  const mediaParticipacao = computeSchoolParticipationAvg(escola.turmas);
 
   const existingAssignmentEmails = useMemo(
     () => new Set(roleAssignments.map((r) => r.email.trim().toLowerCase())),
@@ -280,6 +263,41 @@ export function EscolaView({
 
   const normalizedUserQuery = normalizeSearchText(userSearch);
 
+  const activeGestorCount = useMemo(
+    () => userAccounts.filter((u) => u.role === 'gestor' && u.status === 'autorizado').length,
+    [userAccounts]
+  );
+
+  // Cruzamento real de cada turma com planos liberados na mesma etapa e disciplina
+  const turmaPlanCounts = useMemo(
+    () => computeTurmaPlanCounts(escola.turmas, planos),
+    [escola.turmas, planos]
+  );
+
+  const turmasSemPlanoCount = useMemo(
+    () =>
+      escola.turmas.filter((t) => (turmaPlanCounts.get(t.id)?.released ?? 0) === 0).length,
+    [escola.turmas, turmaPlanCounts]
+  );
+
+  const normalizedTurmaQuery = normalizeSearchText(turmaSearch);
+  const filteredTurmas = useMemo(() => {
+    return escola.turmas.filter((t) => {
+      if (turmaEtapaFilter && t.etapa !== turmaEtapaFilter) return false;
+      const releasedCount = turmaPlanCounts.get(t.id)?.released ?? 0;
+      if (turmaCoverageFilter === 'com_plano' && releasedCount === 0) return false;
+      if (turmaCoverageFilter === 'sem_plano' && releasedCount > 0) return false;
+      if (normalizedTurmaQuery) {
+        const hay = normalizeSearchText(`${t.nome} ${t.docente} ${t.disciplina} ${t.etapa}`);
+        if (!hay.includes(normalizedTurmaQuery)) return false;
+      }
+      return true;
+    });
+  }, [escola.turmas, turmaEtapaFilter, turmaCoverageFilter, normalizedTurmaQuery, turmaPlanCounts]);
+
+  const hasTurmaFilters =
+    turmaSearch.trim() !== '' || turmaEtapaFilter !== '' || turmaCoverageFilter !== 'todos';
+
   const pendingRequests = userAccounts.filter((u) => u.status === 'pendente');
   const filteredPendingRequests = pendingRequests.filter((u) => {
     if (!normalizedUserQuery) return true;
@@ -289,6 +307,15 @@ export function EscolaView({
       normalizeSearchText(u.turmaNome || '').includes(normalizedUserQuery)
     );
   });
+
+  // Remove selections that are no longer pending
+  useEffect(() => {
+    const pendingSet = new Set(pendingRequests.map((p) => p.uid));
+    setSelectedPendingUids((prev) => {
+      const next = prev.filter((uid) => pendingSet.has(uid));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [userAccounts]);
 
   const nonPendingAccounts = userAccounts.filter((u) => u.status !== 'pendente');
   const filteredHistoryAccounts = nonPendingAccounts.filter((u) => {
@@ -447,11 +474,52 @@ export function EscolaView({
     }
   };
 
+  const resetTurmaForm = () => {
+    setEditingTurmaId(null);
+    setTurmaNome('');
+    setTurmaEtapa('Fundamental I');
+    setTurmaDocente('');
+    setTurmaDisciplina('');
+    setTurmaParticipacao('75');
+  };
+
+  const handleStartEditTurma = (turma: SchoolClass) => {
+    setEditingTurmaId(turma.id);
+    setTurmaNome(turma.nome);
+    setTurmaEtapa(turma.etapa);
+    setTurmaDocente(turma.docente);
+    setTurmaDisciplina(turma.disciplina);
+    const numeric = Number.parseInt(turma.participacao, 10);
+    setTurmaParticipacao(Number.isFinite(numeric) ? String(Math.max(0, Math.min(100, numeric))) : '75');
+    document
+      .getElementById('form-turma-escola')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
   const handleSubmitTurma = async (e: React.FormEvent) => {
     e.preventDefault();
     if (savingTurma) return;
     setSavingTurma(true);
     try {
+      const parsedPct = Number.parseInt(turmaParticipacao, 10);
+      const safePct = Number.isFinite(parsedPct) ? Math.max(0, Math.min(100, parsedPct)) : 75;
+      const formattedParticipacao = `${safePct}%`;
+
+      if (editingTurmaId && onUpdateClass) {
+        const ok = await onUpdateClass({
+          id: editingTurmaId,
+          nome: turmaNome.trim(),
+          etapa: turmaEtapa,
+          docente: turmaDocente.trim(),
+          disciplina: turmaDisciplina.trim(),
+          participacao: formattedParticipacao,
+        });
+        if (ok !== false) {
+          resetTurmaForm();
+        }
+        return;
+      }
+
       const uniqueTurmaId = `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       const ok = await onAddClass({
         id: uniqueTurmaId,
@@ -459,16 +527,120 @@ export function EscolaView({
         etapa: turmaEtapa,
         docente: turmaDocente.trim(),
         disciplina: turmaDisciplina.trim(),
-        participacao: '75%',
+        participacao: formattedParticipacao,
       });
       if (ok !== false) {
-        setTurmaNome('');
-        setTurmaDocente('');
-        setTurmaDisciplina('');
+        resetTurmaForm();
       }
     } finally {
       setSavingTurma(false);
     }
+  };
+
+  const handleStartEditUser = (acc: UserAccount) => {
+    setEditingUserUid(acc.uid);
+    setEditUserTurma(acc.turmaNome || '');
+    setEditUserEtapa(acc.etapa || 'Fundamental II');
+  };
+
+  const handleSaveUserEdit = async (acc: UserAccount) => {
+    if (savingUserEdit) return;
+    setSavingUserEdit(true);
+    try {
+      const ok = await onUpdateUserRole(acc.uid, {
+        role: acc.role,
+        status: acc.status,
+        turmaNome: editUserTurma.trim(),
+        etapa: editUserEtapa,
+      });
+      if (ok !== false) {
+        setEditingUserUid(null);
+      }
+    } finally {
+      setSavingUserEdit(false);
+    }
+  };
+
+  const toggleSelectPending = (uid: string) => {
+    setSelectedPendingUids((prev) =>
+      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
+    );
+  };
+
+  const selectedFilteredPending = filteredPendingRequests.filter((p) =>
+    selectedPendingUids.includes(p.uid)
+  );
+  const allFilteredPendingSelected =
+    filteredPendingRequests.length > 0 &&
+    selectedFilteredPending.length === filteredPendingRequests.length;
+
+  const handleToggleSelectAllPending = () => {
+    if (allFilteredPendingSelected) {
+      const filteredSet = new Set(filteredPendingRequests.map((p) => p.uid));
+      setSelectedPendingUids((prev) => prev.filter((uid) => !filteredSet.has(uid)));
+    } else {
+      const merged = new Set([
+        ...selectedPendingUids,
+        ...filteredPendingRequests.map((p) => p.uid),
+      ]);
+      setSelectedPendingUids(Array.from(merged));
+    }
+  };
+
+  const handleBatchApproveStudentsClick = () => {
+    const targets =
+      selectedFilteredPending.length > 0 ? selectedFilteredPending : filteredPendingRequests;
+    if (targets.length === 0) return;
+
+    setConfirmAction({
+      title: `Aprovar ${targets.length} ${targets.length === 1 ? 'pedido' : 'pedidos'} como Estudante?`,
+      description:
+        'Todas as contas selecionadas receberão acesso autorizado como Estudante com a etapa e turma indicadas abaixo.',
+      itemLabel: `${targets.length} ${targets.length === 1 ? 'conta' : 'contas'} · ${batchApproveEtapa}${
+        batchApproveTurma.trim() ? ` · ${batchApproveTurma.trim()}` : ''
+      }`,
+      confirmLabel: 'Aprovar como Estudante',
+      onConfirm: async () => {
+        const total = targets.length;
+        try {
+          for (let i = 0; i < total; i++) {
+            const acc = targets[i];
+            setBatchApproveProgress({ current: i + 1, total });
+            await onUpdateUserRole(acc.uid, {
+              role: 'estudante',
+              status: 'autorizado',
+              turmaNome: batchApproveTurma.trim() || acc.turmaNome,
+              etapa: batchApproveEtapa || acc.etapa,
+            });
+          }
+          setSelectedPendingUids([]);
+        } finally {
+          setBatchApproveProgress(null);
+        }
+      },
+    });
+  };
+
+  const requestCriticalUserAction = (acc: UserAccount, action: {
+    title: string;
+    description: string;
+    confirmLabel: string;
+    updates: {
+      role: AccountRole;
+      status: AccountStatus;
+      turmaNome: string;
+      etapa: UserStage;
+    };
+  }) => {
+    setConfirmAction({
+      title: action.title,
+      description: action.description,
+      itemLabel: `${acc.displayName} (${acc.email})`,
+      confirmLabel: action.confirmLabel,
+      onConfirm: async () => {
+        await onUpdateUserRole(acc.uid, action.updates);
+      },
+    });
   };
 
   return (
@@ -482,7 +654,7 @@ export function EscolaView({
             Gestão Escolar
           </h1>
           <p className="mt-1 text-sm text-[var(--es-muted)]">
-            Gerencie perfis de acesso e organize as turmas da instituição.
+            Gerencie perfis de acesso, cobertura de planos e turmas da instituição.
           </p>
         </div>
         <p className="text-xs font-semibold text-[var(--es-green)]">
@@ -490,6 +662,121 @@ export function EscolaView({
         </p>
       </div>
 
+      {/* Navegação em abas do painel de Gestão Escolar */}
+      <div
+        role="tablist"
+        aria-label="Seções da Gestão Escolar"
+        className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-1.5"
+      >
+        <button
+          id="escola-tab-acessos"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'acessos'}
+          aria-controls="escola-panel-acessos"
+          tabIndex={activeTab === 'acessos' ? 0 : -1}
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              ['acessos', 'indicadores', 'turmas'] as const,
+              'acessos',
+              setActiveTab
+            )
+          }
+          onClick={() => setActiveTab('acessos')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            activeTab === 'acessos'
+              ? 'bg-[var(--es-btn-blue)] text-white'
+              : 'text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+          }`}
+        >
+          <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+          <span>Acessos e Contas</span>
+          {pendingRequests.length > 0 && (
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[11px] font-extrabold tabular-nums leading-none ${
+                activeTab === 'acessos'
+                  ? 'bg-[#F0B85C] text-[#0D2136]'
+                  : 'bg-[var(--es-amber-soft)] text-[var(--es-amber-text)]'
+              }`}
+            >
+              {pendingRequests.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          id="escola-tab-indicadores"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'indicadores'}
+          aria-controls="escola-panel-indicadores"
+          tabIndex={activeTab === 'indicadores' ? 0 : -1}
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              ['acessos', 'indicadores', 'turmas'] as const,
+              'indicadores',
+              setActiveTab
+            )
+          }
+          onClick={() => setActiveTab('indicadores')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            activeTab === 'indicadores'
+              ? 'bg-[var(--es-btn-blue)] text-white'
+              : 'text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+          }`}
+        >
+          <BarChart3 className="h-4 w-4" aria-hidden="true" />
+          <span>Indicadores e Cobertura</span>
+        </button>
+
+        <button
+          id="escola-tab-turmas"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'turmas'}
+          aria-controls="escola-panel-turmas"
+          tabIndex={activeTab === 'turmas' ? 0 : -1}
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              ['acessos', 'indicadores', 'turmas'] as const,
+              'turmas',
+              setActiveTab
+            )
+          }
+          onClick={() => setActiveTab('turmas')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            activeTab === 'turmas'
+              ? 'bg-[var(--es-btn-blue)] text-white'
+              : 'text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+          }`}
+        >
+          <Users className="h-4 w-4" aria-hidden="true" />
+          <span>Turmas e Escola</span>
+          {turmasSemPlanoCount > 0 && (
+            <span
+              title={`${turmasSemPlanoCount} ${turmasSemPlanoCount === 1 ? 'turma sem plano liberado' : 'turmas sem planos liberados'}`}
+              className={`rounded-full px-1.5 py-0.5 text-[11px] font-extrabold tabular-nums leading-none ${
+                activeTab === 'turmas'
+                  ? 'bg-[#F0B85C] text-[#0D2136]'
+                  : 'bg-[var(--es-amber-soft)] text-[var(--es-amber-text)]'
+              }`}
+            >
+              {turmasSemPlanoCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* ABA 1: ACESSOS E CONTAS */}
+      <div
+        id="escola-panel-acessos"
+        role="tabpanel"
+        aria-labelledby="escola-tab-acessos"
+        className={activeTab === 'acessos' ? 'space-y-6' : 'hidden'}
+      >
       {/* Painel Principal do Gestor: Designação de Professores e Alunos */}
       <div className="rounded-xl border border-[var(--es-blue)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--es-border)] pb-4">
@@ -813,18 +1100,89 @@ export function EscolaView({
                   Nenhum pedido pendente corresponde à busca.
                 </p>
               ) : (
-                <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
-                  {filteredPendingRequests.map((acc) => (
+                <div className="space-y-2.5">
+                  {/* Barra de aprovação em lote para pedidos pendentes */}
+                  <div className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-2 text-xs font-bold text-[var(--es-text)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={allFilteredPendingSelected}
+                          onChange={handleToggleSelectAllPending}
+                          className="h-4 w-4 accent-[var(--es-blue)]"
+                        />
+                        <span>
+                          Selecionar filtrados ({selectedFilteredPending.length}/
+                          {filteredPendingRequests.length})
+                        </span>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={batchApproveProgress !== null}
+                        onClick={handleBatchApproveStudentsClick}
+                        className="inline-flex items-center gap-1.5 rounded-md bg-[var(--es-btn-blue)] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[var(--es-btn-blue-hover)] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                      >
+                        <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {batchApproveProgress
+                            ? `Aprovando ${batchApproveProgress.current}/${batchApproveProgress.total}...`
+                            : selectedFilteredPending.length > 0
+                              ? `Aprovar selecionados como Estudante (${selectedFilteredPending.length})`
+                              : `Aprovar todos filtrados como Estudante (${filteredPendingRequests.length})`}
+                        </span>
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        maxLength={80}
+                        aria-label="Turma padrão para aprovação em lote"
+                        value={batchApproveTurma}
+                        onChange={(e) => setBatchApproveTurma(e.target.value)}
+                        placeholder="Turma opcional ao aprovar (ex.: 7º Ano A)"
+                        className="w-full rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1.5 text-xs text-[var(--es-text)]"
+                      />
+                      <select
+                        aria-label="Etapa padrão para aprovação em lote"
+                        value={batchApproveEtapa}
+                        onChange={(e) => setBatchApproveEtapa(e.target.value as UserStage)}
+                        className="w-full rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--es-text)]"
+                      >
+                        <option value="Fundamental I">Fundamental I</option>
+                        <option value="Fundamental II">Fundamental II</option>
+                        <option value="Ensino Médio">Ensino Médio</option>
+                        <option value="Geral">Geral / Todas</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+                    {filteredPendingRequests.map((acc) => {
+                      const isChecked = selectedPendingUids.includes(acc.uid);
+                      return (
                     <div
                       key={acc.uid}
-                      className="rounded-lg border border-[var(--es-amber)] bg-[var(--es-amber-soft)] p-3 space-y-2.5"
+                      className={`rounded-lg border p-3 space-y-2.5 ${
+                        isChecked
+                          ? 'border-[var(--es-blue)] bg-[var(--es-blue-soft)]'
+                          : 'border-[var(--es-amber)] bg-[var(--es-amber-soft)]'
+                      }`}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-xs font-extrabold text-[var(--es-text)] truncate">
-                            {acc.displayName}
-                          </p>
-                          <p className="text-[11px] text-[var(--es-muted)] truncate">{acc.email}</p>
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelectPending(acc.uid)}
+                            aria-label={`Selecionar pedido de ${acc.displayName}`}
+                            className="mt-0.5 h-4 w-4 accent-[var(--es-blue)] shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-[var(--es-text)] truncate">
+                              {acc.displayName}
+                            </p>
+                            <p className="text-[11px] text-[var(--es-muted)] truncate">{acc.email}</p>
+                          </div>
                         </div>
                         <span className="text-[11px] font-bold text-[var(--es-amber-text)]">
                           Aguardando decisão
@@ -911,7 +1269,9 @@ export function EscolaView({
                         </button>
                       </div>
                     </div>
-                  ))}
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -1009,141 +1369,294 @@ export function EscolaView({
                     const isSelf = acc.uid === currentUid;
                     const isRejectedOrBlocked =
                       acc.status === 'recusado' || acc.status === 'suspenso';
+                    const isAuthorizedGestor =
+                      acc.role === 'gestor' && acc.status === 'autorizado';
+                    const isLastActiveGestor = isAuthorizedGestor && activeGestorCount <= 1;
+                    const isEditingThisUser = editingUserUid === acc.uid;
 
                     return (
                       <div
                         key={acc.uid}
-                        className={`rounded-lg border p-3 flex flex-wrap items-center justify-between gap-3 ${
+                        className={`rounded-lg border p-3 space-y-2.5 ${
                           isRejectedOrBlocked
                             ? 'border-[var(--es-danger-border)] bg-[var(--es-danger-bg)]'
                             : 'border-[var(--es-border)] bg-[var(--es-bg)]'
                         }`}
                       >
-                        <div className="min-w-0">
-                          <p className="text-xs font-extrabold text-[var(--es-text)] truncate">
-                            {acc.displayName} {isSelf ? '(Você)' : ''}
-                          </p>
-                          <p className="text-[11px] text-[var(--es-muted)] truncate">{acc.email}</p>
-                          <p className="mt-0.5 text-[11px] font-bold text-[var(--es-blue-dark)]">
-                            {ROLE_BADGE_LABEL[acc.role]} ·{' '}
-                            {acc.status === 'autorizado'
-                              ? 'Autorizado'
-                              : acc.status === 'recusado'
-                              ? 'Pedido recusado'
-                              : 'Bloqueado / Suspenso'}
-                            {acc.turmaNome ? ` · ${acc.turmaNome}` : ''}
-                          </p>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-[var(--es-text)] truncate">
+                              {acc.displayName} {isSelf ? '(Você)' : ''}
+                            </p>
+                            <p className="text-[11px] text-[var(--es-muted)] truncate">{acc.email}</p>
+                            <p className="mt-0.5 text-[11px] font-bold text-[var(--es-blue-dark)]">
+                              {ROLE_BADGE_LABEL[acc.role]} ·{' '}
+                              {acc.status === 'autorizado'
+                                ? 'Autorizado'
+                                : acc.status === 'recusado'
+                                ? 'Pedido recusado'
+                                : 'Bloqueado / Suspenso'}
+                              {acc.etapa ? ` · ${acc.etapa}` : ''}
+                              {acc.turmaNome ? ` · ${acc.turmaNome}` : ''}
+                            </p>
+                            {isLastActiveGestor && (
+                              <p className="mt-0.5 text-[11px] font-semibold text-[var(--es-amber-text)]">
+                                Último gestor ativo — proteção contra bloqueio/rebaixamento.
+                              </p>
+                            )}
+                          </div>
+
+                          {!isSelf && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  isEditingThisUser
+                                    ? setEditingUserUid(null)
+                                    : handleStartEditUser(acc)
+                                }
+                                className="inline-flex items-center gap-1 rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2 py-1 text-[11px] font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+                                title="Editar turma e etapa deste usuário"
+                              >
+                                {isEditingThisUser ? (
+                                  <>
+                                    <X className="h-3 w-3" aria-hidden="true" />
+                                    <span>Fechar</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Pencil className="h-3 w-3" aria-hidden="true" />
+                                    <span>Turma/Etapa</span>
+                                  </>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateUserRole(acc.uid, {
+                                    role: 'gestor',
+                                    status: 'autorizado',
+                                    turmaNome: acc.turmaNome,
+                                    etapa: acc.etapa,
+                                  })
+                                }
+                                className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                                  isAuthorizedGestor
+                                    ? 'bg-[var(--es-blue-dark)] text-white'
+                                    : 'border border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+                                }`}
+                              >
+                                Gestor
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isLastActiveGestor}
+                                title={
+                                  isLastActiveGestor
+                                    ? 'Não é possível rebaixar o último gestor ativo'
+                                    : undefined
+                                }
+                                onClick={() => {
+                                  if (isAuthorizedGestor) {
+                                    requestCriticalUserAction(acc, {
+                                      title: 'Rebaixar Gestor para Professor?',
+                                      description:
+                                        'Esta conta deixará de ter permissão de Gestão Escolar e passará a acessar apenas a Área do Professor.',
+                                      confirmLabel: 'Alterar para Professor',
+                                      updates: {
+                                        role: 'professor',
+                                        status: 'autorizado',
+                                        turmaNome: acc.turmaNome,
+                                        etapa: acc.etapa,
+                                      },
+                                    });
+                                    return;
+                                  }
+                                  onUpdateUserRole(acc.uid, {
+                                    role: 'professor',
+                                    status: 'autorizado',
+                                    turmaNome: acc.turmaNome,
+                                    etapa: acc.etapa,
+                                  });
+                                }}
+                                className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                                  acc.role === 'professor' && acc.status === 'autorizado'
+                                    ? 'bg-[var(--es-btn-green)] text-white'
+                                    : 'border border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-green-soft)]'
+                                }`}
+                              >
+                                Professor
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isLastActiveGestor}
+                                title={
+                                  isLastActiveGestor
+                                    ? 'Não é possível rebaixar o último gestor ativo'
+                                    : undefined
+                                }
+                                onClick={() => {
+                                  if (isAuthorizedGestor) {
+                                    requestCriticalUserAction(acc, {
+                                      title: 'Rebaixar Gestor para Estudante?',
+                                      description:
+                                        'Esta conta perderá acesso à Gestão Escolar e à Área do Professor, ficando restrita ao Espaço do Estudante.',
+                                      confirmLabel: 'Alterar para Estudante',
+                                      updates: {
+                                        role: 'estudante',
+                                        status: 'autorizado',
+                                        turmaNome: acc.turmaNome,
+                                        etapa: acc.etapa,
+                                      },
+                                    });
+                                    return;
+                                  }
+                                  onUpdateUserRole(acc.uid, {
+                                    role: 'estudante',
+                                    status: 'autorizado',
+                                    turmaNome: acc.turmaNome,
+                                    etapa: acc.etapa,
+                                  });
+                                }}
+                                className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                                  acc.role === 'estudante' && acc.status === 'autorizado'
+                                    ? 'bg-[var(--es-btn-blue)] text-white'
+                                    : 'border border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+                                }`}
+                              >
+                                Estudante
+                              </button>
+
+                              {acc.status !== 'recusado' && (
+                                <button
+                                  type="button"
+                                  disabled={isLastActiveGestor}
+                                  onClick={() =>
+                                    requestCriticalUserAction(acc, {
+                                      title: 'Recusar acesso desta conta?',
+                                      description:
+                                        'O usuário não poderá entrar na plataforma até ser autorizado novamente pela gestão.',
+                                      confirmLabel: 'Recusar acesso',
+                                      updates: {
+                                        role: 'pendente',
+                                        status: 'recusado',
+                                        turmaNome: acc.turmaNome,
+                                        etapa: acc.etapa,
+                                      },
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-md border border-[var(--es-danger-border)] bg-[var(--es-surface)] px-2 py-1 text-[11px] font-bold text-[var(--es-danger-text)] hover:bg-[#B83A3A] hover:text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                >
+                                  <UserX className="h-3 w-3" aria-hidden="true" />
+                                  <span>Recusar</span>
+                                </button>
+                              )}
+
+                              {acc.status === 'autorizado' && (
+                                <button
+                                  type="button"
+                                  disabled={isLastActiveGestor}
+                                  onClick={() =>
+                                    requestCriticalUserAction(acc, {
+                                      title: 'Bloquear acesso desta conta?',
+                                      description:
+                                        'A conta será suspensa imediatamente e perderá o acesso às áreas restritas até nova liberação.',
+                                      confirmLabel: 'Bloquear conta',
+                                      updates: {
+                                        role: acc.role,
+                                        status: 'suspenso',
+                                        turmaNome: acc.turmaNome,
+                                        etapa: acc.etapa,
+                                      },
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-md border border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] px-2 py-1 text-[11px] font-bold text-[var(--es-danger-text)] hover:bg-[#B83A3A] hover:text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                >
+                                  <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+                                  <span>Bloquear</span>
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                disabled={isLastActiveGestor}
+                                onClick={() =>
+                                  setConfirmAction({
+                                    title: 'Apagar registro do histórico?',
+                                    description:
+                                      'Esta conta será removida da lista de acessos registrados. Ela poderá solicitar acesso novamente se tentar entrar.',
+                                    itemLabel: `${acc.displayName} (${acc.email})`,
+                                    confirmLabel: 'Apagar registro',
+                                    onConfirm: async () => {
+                                      await onDeleteUserAccount(acc.uid);
+                                    },
+                                  })
+                                }
+                                aria-label={`Apagar registro de ${acc.email} do histórico`}
+                                className="inline-flex items-center gap-1 rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2 py-1 text-[11px] font-bold text-[var(--es-danger-text)] hover:bg-[var(--es-danger-bg)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                <span>Apagar</span>
+                              </button>
+                            </div>
+                          )}
                         </div>
 
-                        {!isSelf && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onUpdateUserRole(acc.uid, {
-                                  role: 'gestor',
-                                  status: 'autorizado',
-                                  turmaNome: acc.turmaNome,
-                                  etapa: acc.etapa,
-                                })
-                              }
-                              className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
-                                acc.role === 'gestor' && acc.status === 'autorizado'
-                                  ? 'bg-[var(--es-blue-dark)] text-white'
-                                  : 'border border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
-                              }`}
-                            >
-                              Gestor
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onUpdateUserRole(acc.uid, {
-                                  role: 'professor',
-                                  status: 'autorizado',
-                                  turmaNome: acc.turmaNome,
-                                  etapa: acc.etapa,
-                                })
-                              }
-                              className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
-                                acc.role === 'professor' && acc.status === 'autorizado'
-                                  ? 'bg-[var(--es-btn-green)] text-white'
-                                  : 'border border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-green-soft)]'
-                              }`}
-                            >
-                              Professor
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onUpdateUserRole(acc.uid, {
-                                  role: 'estudante',
-                                  status: 'autorizado',
-                                  turmaNome: acc.turmaNome,
-                                  etapa: acc.etapa,
-                                })
-                              }
-                              className={`rounded-md px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
-                                acc.role === 'estudante' && acc.status === 'autorizado'
-                                  ? 'bg-[var(--es-btn-blue)] text-white'
-                                  : 'border border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
-                              }`}
-                            >
-                              Estudante
-                            </button>
-                            {acc.status !== 'recusado' && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  onUpdateUserRole(acc.uid, {
-                                    role: 'pendente',
-                                    status: 'recusado',
-                                    turmaNome: acc.turmaNome,
-                                    etapa: acc.etapa,
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 rounded-md border border-[var(--es-danger-border)] bg-[var(--es-surface)] px-2 py-1 text-[11px] font-bold text-[var(--es-danger-text)] hover:bg-[#B83A3A] hover:text-white cursor-pointer"
+                        {isEditingThisUser && !isSelf && (
+                          <div className="flex flex-wrap items-end gap-2 border-t border-[var(--es-border)] pt-2.5">
+                            <div className="flex-1 min-w-[160px] flex flex-col gap-1">
+                              <label
+                                htmlFor={`edit-user-turma-${acc.uid}`}
+                                className="text-[11px] font-bold text-[var(--es-text)]"
                               >
-                                <UserX className="h-3 w-3" aria-hidden="true" />
-                                <span>Recusar</span>
-                              </button>
-                            )}
-                            {acc.status === 'autorizado' && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  onUpdateUserRole(acc.uid, {
-                                    role: acc.role,
-                                    status: 'suspenso',
-                                    turmaNome: acc.turmaNome,
-                                    etapa: acc.etapa,
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 rounded-md border border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] px-2 py-1 text-[11px] font-bold text-[var(--es-danger-text)] hover:bg-[#B83A3A] hover:text-white cursor-pointer"
+                                Turma vinculada
+                              </label>
+                              <input
+                                id={`edit-user-turma-${acc.uid}`}
+                                type="text"
+                                maxLength={80}
+                                value={editUserTurma}
+                                onChange={(e) => setEditUserTurma(e.target.value)}
+                                placeholder="Ex.: 8º Ano B"
+                                className="w-full rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1.5 text-xs text-[var(--es-text)]"
+                              />
+                            </div>
+                            <div className="flex flex-col gap-1 min-w-[140px]">
+                              <label
+                                htmlFor={`edit-user-etapa-${acc.uid}`}
+                                className="text-[11px] font-bold text-[var(--es-text)]"
                               >
-                                <ShieldAlert className="h-3 w-3" aria-hidden="true" />
-                                <span>Bloquear</span>
-                              </button>
-                            )}
+                                Etapa
+                              </label>
+                              <select
+                                id={`edit-user-etapa-${acc.uid}`}
+                                value={editUserEtapa}
+                                onChange={(e) => setEditUserEtapa(e.target.value as UserStage)}
+                                className="w-full rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--es-text)]"
+                              >
+                                <option value="Fundamental I">Fundamental I</option>
+                                <option value="Fundamental II">Fundamental II</option>
+                                <option value="Ensino Médio">Ensino Médio</option>
+                                <option value="Geral">Geral / Todas</option>
+                              </select>
+                            </div>
                             <button
                               type="button"
-                              onClick={() =>
-                                setConfirmAction({
-                                  title: 'Apagar registro do histórico?',
-                                  description:
-                                    'Esta conta será removida da lista de acessos registrados. Ela poderá solicitar acesso novamente se tentar entrar.',
-                                  itemLabel: `${acc.displayName} (${acc.email})`,
-                                  confirmLabel: 'Apagar registro',
-                                  onConfirm: async () => {
-                                    await onDeleteUserAccount(acc.uid);
-                                  },
-                                })
-                              }
-                              aria-label={`Apagar registro de ${acc.email} do histórico`}
-                              className="inline-flex items-center gap-1 rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2 py-1 text-[11px] font-bold text-[var(--es-danger-text)] hover:bg-[var(--es-danger-bg)] cursor-pointer"
+                              disabled={savingUserEdit}
+                              onClick={() => handleSaveUserEdit(acc)}
+                              className="rounded-md bg-[var(--es-btn-green)] px-3 py-1.5 text-xs font-bold text-white hover:brightness-95 disabled:opacity-60 cursor-pointer"
                             >
-                              <Trash2 className="h-3 w-3" aria-hidden="true" />
-                              <span>Apagar</span>
+                              {savingUserEdit ? 'Salvando...' : 'Salvar'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingUserUid(null)}
+                              className="rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-1.5 text-xs font-bold text-[var(--es-text)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+                            >
+                              Cancelar
                             </button>
                           </div>
                         )}
@@ -1315,174 +1828,47 @@ export function EscolaView({
         armazena apenas designações de acesso e indicadores agregados por turma, sem notas
         individuais ou dados sensíveis de menores.
       </p>
-
-      {/* KPIs Agregados */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4">
-          <p className="text-xs font-semibold text-[var(--es-muted)]">Indicador agregado</p>
-          <p className="mt-1.5 font-mono text-2xl sm:text-3xl font-bold tabular-nums text-[var(--es-blue)]">
-            {escola.turmas.length}
-          </p>
-          <p className="mt-1 text-sm font-bold text-[var(--es-text)]">Turmas organizadas</p>
-          <p className="text-xs text-[var(--es-muted)]">Fundamental e Médio</p>
-        </div>
-
-        <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4">
-          <p className="text-xs font-semibold text-[var(--es-muted)]">Indicador agregado</p>
-          <p className="mt-1.5 font-mono text-2xl sm:text-3xl font-bold tabular-nums text-[var(--es-green)]">
-            {docentesUnicos}
-          </p>
-          <p className="mt-1 text-sm font-bold text-[var(--es-text)]">Docentes participantes</p>
-          <p className="text-xs text-[var(--es-muted)]">Com turmas ativas</p>
-        </div>
-
-        <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4">
-          <p className="text-xs font-semibold text-[var(--es-muted)]">Indicador agregado</p>
-          <p className="mt-1.5 font-mono text-2xl sm:text-3xl font-bold tabular-nums text-[var(--es-blue-dark)]">
-            {planosCount}
-          </p>
-          <p className="mt-1 text-sm font-bold text-[var(--es-text)]">Planos de aula na escola</p>
-          <p className="text-xs text-[var(--es-muted)]">Transversais em Libras</p>
-        </div>
-
-        <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4">
-          <p className="text-xs font-semibold text-[var(--es-muted)]">Sem exposição individual</p>
-          <p className="mt-1.5 font-mono text-2xl sm:text-3xl font-bold tabular-nums text-[var(--es-blue)]">
-            {mediaParticipacao}%
-          </p>
-          <p className="mt-1 text-sm font-bold text-[var(--es-text)]">
-            Engajamento médio por turma
-          </p>
-          <p className="text-xs text-[var(--es-muted)]">Métrica anônima agregada</p>
-        </div>
       </div>
 
-      {/* Cobertura Curricular por Disciplina e Etapa */}
-      <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--es-border)] pb-3.5">
-          <div>
-            <h2 className="text-base sm:text-lg font-extrabold text-[var(--es-blue-dark)] inline-flex items-center gap-2">
-              <BookOpen className="h-4.5 w-4.5 text-[var(--es-blue)]" aria-hidden="true" />
-              <span>Cobertura de planos por disciplina e etapa</span>
-            </h2>
-            <p className="mt-0.5 text-xs text-[var(--es-muted)]">
-              Acompanhe onde já existem atividades em Libras liberadas para estudantes e onde ainda
-              há lacunas.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 text-xs font-semibold tabular-nums">
-            <span className="inline-flex items-center gap-1.5 text-[var(--es-green)]">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[var(--es-green)]" aria-hidden="true" />
-              <span>Liberados ({curriculumCoverage.totalReleased})</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 text-[var(--es-muted)]">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[var(--es-border)]" aria-hidden="true" />
-              <span>Bloqueados ({curriculumCoverage.totalBlocked})</span>
-            </span>
-          </div>
-        </div>
+      {/* ABA 2: INDICADORES E COBERTURA */}
+      <EscolaIndicadoresTab
+        visible={activeTab === 'indicadores'}
+        schoolInfo={escola.info}
+        turmas={escola.turmas}
+        planos={planos}
+        planosCount={planosCount}
+        docentesUnicos={docentesUnicos}
+        mediaParticipacao={mediaParticipacao}
+        turmasSemPlanoCount={turmasSemPlanoCount}
+        curriculumCoverage={curriculumCoverage}
+        userAccounts={userAccounts}
+        roleAssignments={roleAssignments}
+        onViewUncoveredTurmas={() => {
+          setTurmaCoverageFilter('sem_plano');
+          setActiveTab('turmas');
+        }}
+      />
 
-        {planos.length === 0 ? (
-          <p className="text-sm text-[var(--es-muted)] py-2">
-            Nenhum plano de aula cadastrado ainda. Assim que os docentes criarem planos, a
-            distribuição por disciplina e etapa aparecerá aqui.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <div className="space-y-3">
-              <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--es-muted)]">
-                Por disciplina
-              </h3>
-              <div className="space-y-2.5">
-                {curriculumCoverage.byDiscipline.map((row) => {
-                  const releasedWidth = (row.released / curriculumCoverage.maxDisciplineTotal) * 100;
-                  const blockedWidth = (row.blocked / curriculumCoverage.maxDisciplineTotal) * 100;
-                  return (
-                    <div key={row.disciplina} className="space-y-1">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-bold text-[var(--es-text)] truncate">
-                          {row.disciplina}
-                        </span>
-                        <span className="font-mono tabular-nums text-[var(--es-muted)] shrink-0">
-                          {row.released} lib. · {row.blocked} bloq.
-                        </span>
-                      </div>
-                      <div
-                        className="flex h-2 w-full overflow-hidden rounded-full bg-[var(--es-bg)]"
-                        role="img"
-                        aria-label={`${row.disciplina}: ${row.released} planos liberados e ${row.blocked} bloqueados`}
-                      >
-                        {releasedWidth > 0 && (
-                          <div
-                            className="h-full bg-[var(--es-green)]"
-                            style={{ width: `${releasedWidth}%` }}
-                          />
-                        )}
-                        {blockedWidth > 0 && (
-                          <div
-                            className="h-full bg-[var(--es-border)]"
-                            style={{ width: `${blockedWidth}%` }}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--es-muted)]">
-                Por etapa escolar
-              </h3>
-              <div className="space-y-2.5">
-                {curriculumCoverage.byStage.map((row) => {
-                  const releasedWidth = (row.released / curriculumCoverage.maxStageTotal) * 100;
-                  const blockedWidth = (row.blocked / curriculumCoverage.maxStageTotal) * 100;
-                  return (
-                    <div key={row.etapa} className="space-y-1">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-bold text-[var(--es-text)]">{row.etapa}</span>
-                        <span className="font-mono tabular-nums text-[var(--es-muted)] shrink-0">
-                          {row.total === 0
-                            ? 'Sem planos'
-                            : `${row.released} lib. · ${row.blocked} bloq.`}
-                        </span>
-                      </div>
-                      <div
-                        className="flex h-2 w-full overflow-hidden rounded-full bg-[var(--es-bg)]"
-                        role="img"
-                        aria-label={`${row.etapa}: ${row.released} planos liberados e ${row.blocked} bloqueados`}
-                      >
-                        {releasedWidth > 0 && (
-                          <div
-                            className="h-full bg-[var(--es-green)]"
-                            style={{ width: `${releasedWidth}%` }}
-                          />
-                        )}
-                        {blockedWidth > 0 && (
-                          <div
-                            className="h-full bg-[var(--es-border)]"
-                            style={{ width: `${blockedWidth}%` }}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
+      {/* ABA 3: TURMAS E ESCOLA */}
+      <div
+        id="escola-panel-turmas"
+        role="tabpanel"
+        aria-labelledby="escola-tab-turmas"
+        className={activeTab === 'turmas' ? 'space-y-6' : 'hidden'}
+      >
       {/* Formulários */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <form
           onSubmit={handleSubmitInfo}
           className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-4"
         >
-          <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">Dados da Instituição</h2>
+          <div>
+            <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">Dados da Instituição</h2>
+            <p className="mt-0.5 text-xs text-[var(--es-muted)]">
+              Aparecem automaticamente no cabeçalho dos relatórios em PDF/impressão, na área do
+              professor, no espaço do estudante e no rodapé.
+            </p>
+          </div>
           <div className="flex flex-col gap-1.5">
             <label htmlFor="esc-nome" className="text-xs font-bold text-[var(--es-text)]">
               Nome da escola
@@ -1542,12 +1928,31 @@ export function EscolaView({
         </form>
 
         <form
+          id="form-turma-escola"
           onSubmit={handleSubmitTurma}
-          className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-4"
+          className={`scroll-mt-24 rounded-xl border p-5 sm:p-6 space-y-4 ${
+            editingTurmaId
+              ? 'border-[var(--es-blue)] bg-[var(--es-blue-soft)]/35'
+              : 'border-[var(--es-border)] bg-[var(--es-surface)]'
+          }`}
         >
-          <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">
-            Cadastrar Turma e Docente Responsável
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">
+              {editingTurmaId
+                ? 'Editar Turma e Participação'
+                : 'Cadastrar Turma e Docente Responsável'}
+            </h2>
+            {editingTurmaId && (
+              <button
+                type="button"
+                onClick={resetTurmaForm}
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1 text-xs font-bold text-[var(--es-text)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Cancelar edição</span>
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="turma-nome" className="text-xs font-bold text-[var(--es-text)]">
@@ -1612,23 +2017,118 @@ export function EscolaView({
                 className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-sm text-[var(--es-text)]"
               />
             </div>
+
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <label htmlFor="turma-participacao" className="text-xs font-bold text-[var(--es-text)]">
+                Participação agregada (%)
+              </label>
+              <input
+                id="turma-participacao"
+                type="number"
+                min={0}
+                max={100}
+                required
+                value={turmaParticipacao}
+                onChange={(e) => setTurmaParticipacao(e.target.value)}
+                className="w-full sm:w-36 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-sm font-mono tabular-nums text-[var(--es-text)]"
+              />
+            </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={savingTurma}
-            className="rounded-lg bg-[var(--es-btn-green)] px-4 py-2 text-xs font-bold text-white hover:brightness-95 disabled:opacity-60 transition-all cursor-pointer"
-          >
-            {savingTurma ? 'Adicionando...' : 'Adicionar Turma'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="submit"
+              disabled={savingTurma}
+              className="rounded-lg bg-[var(--es-btn-green)] px-4 py-2 text-xs font-bold text-white hover:brightness-95 disabled:opacity-60 transition-all cursor-pointer"
+            >
+              {savingTurma
+                ? 'Salvando...'
+                : editingTurmaId
+                  ? 'Salvar alterações'
+                  : 'Adicionar Turma'}
+            </button>
+            {editingTurmaId && (
+              <button
+                type="button"
+                onClick={resetTurmaForm}
+                className="rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-4 py-2 text-xs font-bold text-[var(--es-text)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+              >
+                Cancelar
+              </button>
+            )}
+          </div>
         </form>
       </div>
 
-      {/* Tabela de Turmas */}
+      {/* Tabela de Turmas com filtros e alerta de planos liberados */}
       <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-4">
-        <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">
-          Turmas, docentes e participação agregada
-        </h2>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-[var(--es-blue-dark)]">
+              Turmas, docentes e participação agregada ({filteredTurmas.length}
+              {hasTurmaFilters ? ` de ${escola.turmas.length}` : ''})
+            </h2>
+            <p className="text-xs text-[var(--es-muted)] mt-0.5">
+              O selo de planos cruza automaticamente etapa e disciplina com os planos liberados.
+            </p>
+          </div>
+          {hasTurmaFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setTurmaSearch('');
+                setTurmaEtapaFilter('');
+                setTurmaCoverageFilter('todos');
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+            >
+              <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Limpar filtros</span>
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto]">
+          <div className="relative">
+            <label htmlFor="turma-filtro-busca" className="sr-only">
+              Buscar turma por nome, docente ou disciplina
+            </label>
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--es-muted)]"
+              aria-hidden="true"
+            />
+            <input
+              id="turma-filtro-busca"
+              type="search"
+              value={turmaSearch}
+              onChange={(e) => setTurmaSearch(e.target.value)}
+              placeholder="Buscar turma, docente ou disciplina..."
+              className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] pl-8 pr-3 py-2 text-xs sm:text-sm text-[var(--es-text)]"
+            />
+          </div>
+          <select
+            aria-label="Filtrar turmas por etapa"
+            value={turmaEtapaFilter}
+            onChange={(e) => setTurmaEtapaFilter(e.target.value as '' | SchoolStage)}
+            className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3 py-2 text-xs font-semibold text-[var(--es-text)]"
+          >
+            <option value="">Todas as etapas</option>
+            <option value="Fundamental I">Fundamental I</option>
+            <option value="Fundamental II">Fundamental II</option>
+            <option value="Ensino Médio">Ensino Médio</option>
+          </select>
+          <select
+            aria-label="Filtrar turmas por cobertura de planos"
+            value={turmaCoverageFilter}
+            onChange={(e) => setTurmaCoverageFilter(e.target.value as TurmaCoverageFilter)}
+            className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3 py-2 text-xs font-semibold text-[var(--es-text)]"
+          >
+            <option value="todos">Todos os status</option>
+            <option value="com_plano">Com plano liberado</option>
+            <option value="sem_plano">Sem plano liberado</option>
+          </select>
+        </div>
+
         <div className="overflow-x-auto rounded-lg border border-[var(--es-border)]">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
@@ -1637,46 +2137,86 @@ export function EscolaView({
                 <th className="px-4 py-3 font-bold">Etapa</th>
                 <th className="px-4 py-3 font-bold">Docente</th>
                 <th className="px-4 py-3 font-bold">Disciplina</th>
-                <th className="px-4 py-3 font-bold">Participação agregada</th>
-                <th className="px-4 py-3 font-bold">Ação</th>
+                <th className="px-4 py-3 font-bold">Planos liberados</th>
+                <th className="px-4 py-3 font-bold">Participação</th>
+                <th className="px-4 py-3 font-bold">Ações</th>
               </tr>
             </thead>
             <tbody>
-              {escola.turmas.map((turma) => (
-                <tr key={turma.id} className="border-t border-[var(--es-border)]">
-                  <td className="px-4 py-3 font-bold text-[var(--es-text)]">{turma.nome}</td>
-                  <td className="px-4 py-3 text-[var(--es-muted)]">{turma.etapa}</td>
-                  <td className="px-4 py-3 text-[var(--es-text)]">{turma.docente}</td>
-                  <td className="px-4 py-3 text-[var(--es-muted)]">{turma.disciplina}</td>
-                  <td className="px-4 py-3 font-mono font-semibold tabular-nums text-[var(--es-green)]">
-                    {turma.participacao}
-                  </td>
-                  <td className="px-4 py-3">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setConfirmAction({
-                          title: 'Remover turma?',
-                          description:
-                            'A turma será removida da tabela escolar e dos indicadores agregados.',
-                          itemLabel: `${turma.nome} · ${turma.etapa} (${turma.docente})`,
-                          confirmLabel: 'Remover turma',
-                          onConfirm: async () => {
-                            await onDeleteClass(turma.id);
-                          },
-                        })
-                      }
-                      className="inline-flex items-center gap-1 rounded-md border border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] px-2.5 py-1 text-xs font-bold text-[var(--es-danger-text)] hover:bg-[#B83A3A] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Remover</span>
-                    </button>
+              {filteredTurmas.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-6 text-center text-xs text-[var(--es-muted)]">
+                    Nenhuma turma encontrada com os filtros atuais.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filteredTurmas.map((turma) => {
+                  const cov = turmaPlanCounts.get(turma.id) || { released: 0, total: 0 };
+                  const isMissingPlan = cov.released === 0;
+                  return (
+                    <tr key={turma.id} className="border-t border-[var(--es-border)]">
+                      <td className="px-4 py-3 font-bold text-[var(--es-text)]">{turma.nome}</td>
+                      <td className="px-4 py-3 text-[var(--es-muted)]">{turma.etapa}</td>
+                      <td className="px-4 py-3 text-[var(--es-text)]">{turma.docente}</td>
+                      <td className="px-4 py-3 text-[var(--es-muted)]">{turma.disciplina}</td>
+                      <td className="px-4 py-3 text-xs font-bold whitespace-nowrap">
+                        {isMissingPlan ? (
+                          <span className="inline-flex items-center gap-1 text-[var(--es-amber-text)]">
+                            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Sem plano liberado</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[var(--es-green)]">
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>
+                              {cov.released} {cov.released === 1 ? 'liberado' : 'liberados'}
+                            </span>
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-mono font-semibold tabular-nums text-[var(--es-green)]">
+                        {turma.participacao}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditTurma(turma)}
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Editar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmAction({
+                                title: 'Remover turma?',
+                                description:
+                                  'A turma será removida da tabela escolar e dos indicadores agregados.',
+                                itemLabel: `${turma.nome} · ${turma.etapa} (${turma.docente})`,
+                                confirmLabel: 'Remover turma',
+                                onConfirm: async () => {
+                                  if (editingTurmaId === turma.id) resetTurmaForm();
+                                  await onDeleteClass(turma.id);
+                                },
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--es-danger-border)] bg-[var(--es-danger-bg)] px-2.5 py-1 text-xs font-bold text-[var(--es-danger-text)] hover:bg-[#B83A3A] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Remover</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
+      </div>
       </div>
 
       <ConfirmDialog

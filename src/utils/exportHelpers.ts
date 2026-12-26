@@ -1,4 +1,5 @@
-import type { StudentProgressRecord } from '../types/entresinais';
+import type { LessonPlan, SchoolClass, StudentProgressRecord } from '../types/entresinais';
+import { computeTurmaPlanCounts } from './schoolMetrics.ts';
 
 export function slugifyFilename(raw: string, fallback = 'arquivo'): string {
   return (
@@ -108,5 +109,41 @@ export function buildCohortCsv(students: StudentProgressRecord[]): string {
   });
 
   // Prefixo BOM (\uFEFF) garante acentuação correta ao abrir direto no Microsoft Excel
+  return `\uFEFF${[headers.map(escapeCsvCell).join(';'), ...rows].join('\r\n')}`;
+}
+
+/**
+ * Gera planilha CSV institucional das turmas e cobertura de planos liberados (Gestão Escolar).
+ */
+export function buildSchoolReportCsv(turmas: SchoolClass[], planos: LessonPlan[]): string {
+  const counts = computeTurmaPlanCounts(turmas, planos);
+  const headers = [
+    'Turma',
+    'Etapa',
+    'Disciplina',
+    'Docente',
+    'Participação (%)',
+    'Planos Liberados',
+    'Total de Planos (Etapa/Disciplina)',
+    'Situação da Cobertura',
+  ];
+
+  const rows = turmas.map((t) => {
+    const c = counts.get(t.id) || { released: 0, total: 0 };
+    const pct = Math.max(0, Math.min(100, Number.parseInt(t.participacao, 10) || 0));
+    const status = c.released > 0 ? 'Coberta' : 'Sem plano liberado';
+
+    return [
+      escapeCsvCell(t.nome),
+      escapeCsvCell(t.etapa),
+      escapeCsvCell(t.disciplina),
+      escapeCsvCell(t.docente),
+      escapeCsvCell(pct),
+      escapeCsvCell(c.released),
+      escapeCsvCell(c.total),
+      escapeCsvCell(status),
+    ].join(';');
+  });
+
   return `\uFEFF${[headers.map(escapeCsvCell).join(';'), ...rows].join('\r\n')}`;
 }

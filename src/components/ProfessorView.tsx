@@ -3,6 +3,7 @@ import { handleTabListKeyDown } from '../utils/tablistKeyboard';
 import {
   AlertTriangle,
   BarChart3,
+  CalendarDays,
   Copy,
   Download,
   ExternalLink,
@@ -31,6 +32,7 @@ import type {
   LibraryItem,
   ProjectionPayload,
   QuizQuestion,
+  SchoolInfo,
   SchoolStage,
   SignPracticeItem,
   StudentProgressRecord,
@@ -38,8 +40,16 @@ import type {
   YouTubeVideoRef,
 } from '../types/entresinais';
 import { buildCohortCsv, downloadBlobFile, slugifyFilename } from '../utils/exportHelpers';
+import {
+  formatPlannedDateBr,
+  getRelativeDateStatus,
+  getTodayIsoDate,
+  isValidIsoDate,
+  sortPlansBySchedule,
+} from '../utils/lessonSchedule';
 import { buildYouTubeWatchUrl, extractYouTubeId } from '../utils/youtube';
 import { ConfirmDialog } from './ConfirmDialog';
+import { LessonSchedulePanel } from './LessonSchedulePanel';
 import { ProfessorPrintSheet, type PrintTarget } from './ProfessorPrintSheet';
 import { StudentDetailModal } from './StudentDetailModal';
 import { YouTubeVideoCard } from './YouTubeVideoCard';
@@ -50,6 +60,7 @@ interface ProfessorViewProps {
   favoriteLibraryIds?: string[];
   customVideosMap: Record<string, YouTubeVideoRef[]>;
   profConta: TeacherProfile;
+  escolaInfo?: SchoolInfo;
   activityConfig: ActivityAccessConfig;
   draftFromLibrary: LibraryItem | null;
   studentProgressList?: StudentProgressRecord[];
@@ -67,7 +78,7 @@ interface ProfessorViewProps {
   onNotify: (msg: string) => void;
 }
 
-type ProfTab = 'planos' | 'desempenho' | 'editor' | 'conta';
+type ProfTab = 'planos' | 'calendario' | 'desempenho' | 'editor' | 'conta';
 type AttentionFilter = 'all' | 'duvidas' | 'erros_ou_duvidas';
 type StudentSortOption = 'dificuldades' | 'menor_acerto' | 'maior_acerto' | 'nome' | 'recente';
 
@@ -108,6 +119,7 @@ export function ProfessorView({
   favoriteLibraryIds = [],
   customVideosMap,
   profConta,
+  escolaInfo,
   activityConfig,
   draftFromLibrary,
   studentProgressList = [],
@@ -136,6 +148,7 @@ export function ProfessorView({
   const [planDisciplinaFilter, setPlanDisciplinaFilter] = useState('all');
   const [planEtapaFilter, setPlanEtapaFilter] = useState('all');
   const [planStatusFilter, setPlanStatusFilter] = useState<'all' | 'liberada' | 'bloqueada'>('all');
+  const [planSortOrder, setPlanSortOrder] = useState<'padrao' | 'data'>('padrao');
   const [planPendingDelete, setPlanPendingDelete] = useState<LessonPlan | null>(null);
   const [deletingPlan, setDeletingPlan] = useState(false);
   const [printTarget, setPrintTarget] = useState<PrintTarget | null>(null);
@@ -145,6 +158,7 @@ export function ProfessorView({
   const [etapa, setEtapa] = useState<SchoolStage>('Fundamental I');
   const [serie, setSerie] = useState('');
   const [tema, setTema] = useState('');
+  const [dataPrevista, setDataPrevista] = useState('');
   const [objetivos, setObjetivos] = useState('');
   const [roteiro, setRoteiro] = useState('');
   const [recursoId, setRecursoId] = useState('');
@@ -179,6 +193,7 @@ export function ProfessorView({
       setEtapa(draftFromLibrary.etapa);
       setSerie('');
       setTema(draftFromLibrary.contexto);
+      setDataPrevista('');
       setObjetivos(draftFromLibrary.praticaAula);
       setRoteiro(draftFromLibrary.roteiroProjecao.join('\n'));
       setRecursoId(draftFromLibrary.id);
@@ -220,6 +235,7 @@ export function ProfessorView({
     setEtapa('Fundamental I');
     setSerie('');
     setTema('');
+    setDataPrevista('');
     setObjetivos('');
     setRoteiro('');
     setRecursoId('');
@@ -236,6 +252,7 @@ export function ProfessorView({
     setEtapa(plan.etapa);
     setSerie(plan.serie);
     setTema(plan.tema);
+    setDataPrevista(isValidIsoDate(plan.dataPrevista) ? plan.dataPrevista : '');
     setObjetivos(plan.objetivos);
     setRoteiro(plan.roteiro);
     setRecursoId(plan.recursoId || '');
@@ -255,6 +272,7 @@ export function ProfessorView({
     setEtapa(plan.etapa);
     setSerie(plan.serie);
     setTema(plan.tema);
+    setDataPrevista('');
     setObjetivos(plan.objetivos);
     setRoteiro(plan.roteiro);
     setRecursoId(plan.recursoId || '');
@@ -262,7 +280,7 @@ export function ProfessorView({
     setVideoTituloCustom(plan.videoTituloCustom || '');
     setLiberadaParaAlunos(false);
     setActiveTab('editor');
-    onNotify('Cópia carregada no editor (salva como bloqueada até você liberar).');
+    onNotify('Cópia carregada no editor (salva como bloqueada e sem data até você revisar).');
   };
 
   const handleConfirmDeletePlan = async () => {
@@ -292,9 +310,16 @@ export function ProfessorView({
     return Array.from(items).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [planos]);
 
+  const todayIso = useMemo(() => getTodayIsoDate(), []);
+
+  const scheduledPlanCount = useMemo(
+    () => planos.filter((p) => isValidIsoDate(p.dataPrevista)).length,
+    [planos]
+  );
+
   const filteredPlanos = useMemo(() => {
     const q = normalizeSearchText(planSearch);
-    return planos.filter((p) => {
+    const list = planos.filter((p) => {
       if (planDisciplinaFilter !== 'all' && p.disciplina !== planDisciplinaFilter) return false;
       if (planEtapaFilter !== 'all' && p.etapa !== planEtapaFilter) return false;
       if (planStatusFilter === 'liberada' && !p.liberadaParaAlunos) return false;
@@ -310,19 +335,22 @@ export function ProfessorView({
       }
       return true;
     });
-  }, [planos, planSearch, planDisciplinaFilter, planEtapaFilter, planStatusFilter]);
+    return planSortOrder === 'data' ? sortPlansBySchedule(list) : list;
+  }, [planos, planSearch, planDisciplinaFilter, planEtapaFilter, planStatusFilter, planSortOrder]);
 
   const hasPlanFilters =
     planSearch.trim() !== '' ||
     planDisciplinaFilter !== 'all' ||
     planEtapaFilter !== 'all' ||
-    planStatusFilter !== 'all';
+    planStatusFilter !== 'all' ||
+    planSortOrder !== 'padrao';
 
   const handleClearPlanFilters = () => {
     setPlanSearch('');
     setPlanDisciplinaFilter('all');
     setPlanEtapaFilter('all');
     setPlanStatusFilter('all');
+    setPlanSortOrder('padrao');
   };
 
   const handleSubmitPlan = async (e: React.FormEvent) => {
@@ -334,6 +362,7 @@ export function ProfessorView({
     }
 
     const generatedId = `plano-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const normalizedDate = isValidIsoDate(dataPrevista) ? dataPrevista : undefined;
     const plan: LessonPlan = {
       id: editingId || generatedId,
       titulo: titulo.trim(),
@@ -346,6 +375,7 @@ export function ProfessorView({
       recursoId,
       videoUrlCustom: videoUrlCustom.trim() || undefined,
       videoTituloCustom: videoTituloCustom.trim() || undefined,
+      dataPrevista: normalizedDate,
       criadoEm: new Date().toLocaleDateString('pt-BR'),
       liberadaParaAlunos,
       autorizadoPor: liberadaParaAlunos ? profConta.nome : '',
@@ -375,8 +405,15 @@ export function ProfessorView({
       'ENTRESINAIS — PLANO DE AULA INCLUSIVO (LIBRAS NAS DISCIPLINAS)',
       '================================================================',
       `Título: ${plan.titulo}`,
-      `Docente: ${profConta.nome} | Instituição: ${profConta.escola}`,
+      `Docente: ${profConta.nome} | Instituição: ${escolaInfo?.nome?.trim() || profConta.escola}${
+        escolaInfo?.rede || escolaInfo?.uf
+          ? ` (${[escolaInfo?.rede, escolaInfo?.uf].filter(Boolean).join(' · ')})`
+          : ''
+      }`,
       `Disciplina: ${plan.disciplina} | Etapa: ${plan.etapa} (${plan.serie})`,
+      isValidIsoDate(plan.dataPrevista)
+        ? `Data prevista de aplicação: ${formatPlannedDateBr(plan.dataPrevista)}`
+        : '',
       `Tema: ${plan.tema}`,
       '',
       'OBJETIVOS PEDAGÓGICOS E LINGUÍSTICOS:',
@@ -406,20 +443,11 @@ export function ProfessorView({
   useEffect(() => {
     if (!printTarget) return;
     document.body.classList.add('print-sheet-active');
-
-    const cleanup = () => {
-      document.body.classList.remove('print-sheet-active');
-      setPrintTarget(null);
-    };
-
-    window.addEventListener('afterprint', cleanup);
-    const timer = window.setTimeout(() => {
-      window.print();
-    }, 80);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
 
     return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('afterprint', cleanup);
+      document.body.style.overflow = prevOverflow;
       document.body.classList.remove('print-sheet-active');
     };
   }, [printTarget]);
@@ -788,7 +816,8 @@ export function ProfessorView({
           </p>
         </div>
         <p className="text-xs font-semibold text-[var(--es-green)]">
-          Docente: {profConta.nome} · {profConta.escola}
+          Docente: {profConta.nome} · {escolaInfo?.nome?.trim() || profConta.escola}
+          {escolaInfo?.uf ? ` (${escolaInfo.uf})` : ''}
         </p>
       </div>
 
@@ -909,7 +938,7 @@ export function ProfessorView({
           onKeyDown={(e) =>
             handleTabListKeyDown(
               e,
-              ['planos', 'desempenho', 'editor', 'conta'] as const,
+              ['planos', 'calendario', 'desempenho', 'editor', 'conta'] as const,
               'planos',
               setActiveTab
             )
@@ -924,6 +953,31 @@ export function ProfessorView({
           Meus Planos de Aula ({planos.length})
         </button>
         <button
+          id="prof-tab-calendario"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'calendario'}
+          aria-controls="prof-panel-calendario"
+          tabIndex={activeTab === 'calendario' ? 0 : -1}
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              ['planos', 'calendario', 'desempenho', 'editor', 'conta'] as const,
+              'calendario',
+              setActiveTab
+            )
+          }
+          onClick={() => setActiveTab('calendario')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            activeTab === 'calendario'
+              ? 'bg-[var(--es-btn-blue)] text-white'
+              : 'border border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+          }`}
+        >
+          <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Calendário ({scheduledPlanCount})</span>
+        </button>
+        <button
           id="prof-tab-desempenho"
           type="button"
           role="tab"
@@ -933,7 +987,7 @@ export function ProfessorView({
           onKeyDown={(e) =>
             handleTabListKeyDown(
               e,
-              ['planos', 'desempenho', 'editor', 'conta'] as const,
+              ['planos', 'calendario', 'desempenho', 'editor', 'conta'] as const,
               'desempenho',
               setActiveTab
             )
@@ -958,7 +1012,7 @@ export function ProfessorView({
           onKeyDown={(e) =>
             handleTabListKeyDown(
               e,
-              ['planos', 'desempenho', 'editor', 'conta'] as const,
+              ['planos', 'calendario', 'desempenho', 'editor', 'conta'] as const,
               'editor',
               setActiveTab
             )
@@ -982,7 +1036,7 @@ export function ProfessorView({
           onKeyDown={(e) =>
             handleTabListKeyDown(
               e,
-              ['planos', 'desempenho', 'editor', 'conta'] as const,
+              ['planos', 'calendario', 'desempenho', 'editor', 'conta'] as const,
               'conta',
               setActiveTab
             )
@@ -1114,16 +1168,30 @@ export function ProfessorView({
                   Exibindo {filteredPlanos.length} de {planos.length}{' '}
                   {planos.length === 1 ? 'plano' : 'planos'}
                 </p>
-                {hasPlanFilters && (
-                  <button
-                    type="button"
-                    onClick={handleClearPlanFilters}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+                <div className="flex flex-wrap items-center gap-2">
+                  <label htmlFor="prof-ordenar-plano" className="text-xs font-semibold text-[var(--es-muted)]">
+                    Ordenar:
+                  </label>
+                  <select
+                    id="prof-ordenar-plano"
+                    value={planSortOrder}
+                    onChange={(e) => setPlanSortOrder(e.target.value as 'padrao' | 'data')}
+                    className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--es-text)]"
                   >
-                    <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Limpar filtros</span>
-                  </button>
-                )}
+                    <option value="padrao">Ordem padrão</option>
+                    <option value="data">Por data prevista</option>
+                  </select>
+                  {hasPlanFilters && (
+                    <button
+                      type="button"
+                      onClick={handleClearPlanFilters}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] cursor-pointer"
+                    >
+                      <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Limpar filtros</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -1213,6 +1281,27 @@ export function ProfessorView({
                       <h3 className="text-xl font-bold text-[var(--es-blue-dark)] leading-snug">
                         {plan.titulo}
                       </h3>
+
+                      {isValidIsoDate(plan.dataPrevista) && (() => {
+                        const rel = getRelativeDateStatus(plan.dataPrevista!, todayIso);
+                        return (
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-bold tabular-nums ${
+                                rel.bucket === 'hoje'
+                                  ? 'bg-[var(--es-amber)] text-[#0D2136]'
+                                  : rel.bucket === 'proxima'
+                                    ? 'bg-[var(--es-blue-soft)] text-[var(--es-blue-dark)]'
+                                    : 'border border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-muted)]'
+                              }`}
+                            >
+                              <CalendarDays className="h-3 w-3" aria-hidden="true" />
+                              <span>Prevista: {formatPlannedDateBr(plan.dataPrevista)}</span>
+                              <span>· {rel.label}</span>
+                            </span>
+                          </div>
+                        );
+                      })()}
 
                       <div className="space-y-1.5 text-sm text-[var(--es-muted)]">
                         <p>
@@ -1337,11 +1426,11 @@ export function ProfessorView({
                       <button
                         type="button"
                         onClick={() => handlePrintPlan(plan)}
-                        title="Imprimir folha limpa do plano ou salvar em PDF"
+                        title="Visualizar plano em A4, imprimir ou baixar em PDF profissional"
                         className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-xs font-bold text-[var(--es-text)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer whitespace-nowrap"
                       >
                         <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Imprimir / PDF</span>
+                        <span>Visualizar / PDF</span>
                       </button>
                       <button
                         type="button"
@@ -1373,6 +1462,36 @@ export function ProfessorView({
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Aba 1b: Calendário de Aulas e Revisões */}
+      {activeTab === 'calendario' && (
+        <div
+          id="prof-panel-calendario"
+          role="tabpanel"
+          aria-labelledby="prof-tab-calendario"
+          className="space-y-4"
+        >
+          <div className="no-print flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-[var(--es-muted)]">
+              Visualize as datas previstas de aplicação dos seus planos e revisões em sala.
+            </p>
+            <button
+              type="button"
+              onClick={handleOpenNew}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Novo Plano de Aula</span>
+            </button>
+          </div>
+          <LessonSchedulePanel
+            plans={planos}
+            mode="teacher"
+            onEditPlan={handleEditPlan}
+            onPrintPlan={handlePrintPlan}
+          />
         </div>
       )}
 
@@ -1409,11 +1528,11 @@ export function ProfessorView({
                 type="button"
                 disabled={filteredStudents.length === 0}
                 onClick={handlePrintReport}
-                title="Abrir visualização limpa para impressão ou salvar em PDF respeitando os filtros ativos"
+                title="Visualizar relatório da turma em A4, imprimir ou baixar em PDF profissional respeitando os filtros ativos"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
               >
                 <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Imprimir / PDF</span>
+                <span>Visualizar / PDF</span>
               </button>
               {onRefreshStudentProgress && (
                 <button
@@ -1964,19 +2083,37 @@ export function ProfessorView({
             </div>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="plano-tema" className="text-xs font-bold text-[var(--es-text)]">
-              Tema da aula *
-            </label>
-            <input
-              id="plano-tema"
-              type="text"
-              required
-              value={tema}
-              onChange={(e) => setTema(e.target.value)}
-              placeholder="Ex.: Comunicação científica, classificadores espaciais e leitura visual"
-              className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-sm text-[var(--es-text)]"
-            />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_220px]">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="plano-tema" className="text-xs font-bold text-[var(--es-text)]">
+                Tema da aula *
+              </label>
+              <input
+                id="plano-tema"
+                type="text"
+                required
+                value={tema}
+                onChange={(e) => setTema(e.target.value)}
+                placeholder="Ex.: Comunicação científica, classificadores espaciais e leitura visual"
+                className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-sm text-[var(--es-text)]"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="plano-data-prevista"
+                className="text-xs font-bold text-[var(--es-text)]"
+              >
+                Data prevista (opcional)
+              </label>
+              <input
+                id="plano-data-prevista"
+                type="date"
+                value={dataPrevista}
+                onChange={(e) => setDataPrevista(e.target.value)}
+                className="w-full rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-sm text-[var(--es-text)] tabular-nums"
+              />
+            </div>
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -2239,6 +2376,9 @@ export function ProfessorView({
         student={selectedStudent}
         quizzes={quizzes}
         resolveSignStageLabel={resolveSignStageLabel}
+        profConta={profConta}
+        escolaInfo={escolaInfo}
+        onNotify={onNotify}
         onClose={() => setSelectedStudentUid(null)}
       />
 
@@ -2260,7 +2400,13 @@ export function ProfessorView({
       />
     </section>
 
-    <ProfessorPrintSheet target={printTarget} profConta={profConta} />
+    <ProfessorPrintSheet
+      target={printTarget}
+      profConta={profConta}
+      escolaInfo={escolaInfo}
+      onClose={() => setPrintTarget(null)}
+      onNotify={onNotify}
+    />
     </>
   );
 }

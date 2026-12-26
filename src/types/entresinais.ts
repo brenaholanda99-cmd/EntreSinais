@@ -85,6 +85,7 @@ export interface LessonPlan {
   videoUrlCustom?: string;
   videoTituloCustom?: string;
   criadoEm: string;
+  dataPrevista?: string;
   liberadaParaAlunos: boolean;
   autorizadoPor?: string;
   ownerId?: string;

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  FileDown,
   Flag,
   HelpCircle,
   Lightbulb,
@@ -9,7 +10,12 @@ import {
 } from 'lucide-react';
 import { LIBRAS_ALPHABET_ENTRIES } from '../data/alphabetData';
 import { useFocusTrap } from '../hooks/useFocusTrap';
-import type { QuizQuestion, StudentProgressRecord } from '../types/entresinais';
+import type {
+  QuizQuestion,
+  SchoolInfo,
+  StudentProgressRecord,
+  TeacherProfile,
+} from '../types/entresinais';
 
 export interface ResolvedSignStage {
   key: string;
@@ -21,6 +27,9 @@ interface StudentDetailModalProps {
   student: StudentProgressRecord | null;
   quizzes: QuizQuestion[];
   resolveSignStageLabel: (rawEvent: string) => ResolvedSignStage;
+  profConta?: TeacherProfile;
+  escolaInfo?: SchoolInfo;
+  onNotify?: (msg: string) => void;
   onClose: () => void;
 }
 
@@ -28,9 +37,13 @@ export function StudentDetailModal({
   student,
   quizzes,
   resolveSignStageLabel,
+  profConta,
+  escolaInfo,
+  onNotify,
   onClose,
 }: StudentDetailModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
 
   useFocusTrap({
     isOpen: Boolean(student),
@@ -182,6 +195,38 @@ export function StudentDetailModal({
 
   if (!student || !details) return null;
 
+  const handleDownloadPdf = async () => {
+    if (generatingPdf) return;
+    setGeneratingPdf(true);
+    try {
+      const { generateStudentIndividualPdf } = await import('../utils/pdfGenerator');
+      const filename = generateStudentIndividualPdf({
+        student,
+        details: {
+          doubtItems: details.doubtItems,
+          errorItems: details.errorItems,
+          hintSigns: details.hintSigns,
+          practicedLetters: Array.from(details.practicedSet),
+          flaggedLetters: Array.from(details.alphaFlaggedLetters),
+          quizErrorItems: details.quizErrorItems,
+          quizHintOnly: details.quizHintOnly,
+          signTotal: details.signTotal,
+          signAccuracyPct: details.signAccuracyPct,
+          quizTotal: details.quizTotal,
+          quizAccuracyPct: details.quizAccuracyPct,
+          alphabetPct: details.alphabetPct,
+        },
+        profConta,
+        escolaInfo,
+      });
+      onNotify?.(`PDF individual gerado: ${filename}`);
+    } catch {
+      onNotify?.('Não foi possível gerar o PDF individual agora. Tente novamente.');
+    } finally {
+      setGeneratingPdf(false);
+    }
+  };
+
   return (
     <div
       ref={dialogRef}
@@ -196,8 +241,8 @@ export function StudentDetailModal({
     >
       <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-7 shadow-xl space-y-6">
         {/* Cabeçalho */}
-        <div className="flex items-start justify-between gap-4 border-b border-[var(--es-border)] pb-4">
-          <div className="min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--es-border)] pb-4">
+          <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-[var(--es-muted)]">
               {student.turmaNome || 'Sem turma'} <span aria-hidden="true">·</span> {student.etapa}
               {student.updatedAtIso && (
@@ -218,15 +263,27 @@ export function StudentDetailModal({
               Resumo formativo individual para apoio ao planejamento de revisões em sala.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar detalhes do estudante"
-            className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer shrink-0"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-            <span>Fechar</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={generatingPdf}
+              onClick={handleDownloadPdf}
+              title="Baixar ficha formativa individual em PDF A4"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--es-btn-blue)] px-3 py-1.5 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{generatingPdf ? 'Gerando...' : 'Baixar PDF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar detalhes do estudante"
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer shrink-0"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+              <span>Fechar</span>
+            </button>
+          </div>
         </div>
 
         {/* Métricas resumo */}

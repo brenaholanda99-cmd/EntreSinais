@@ -434,6 +434,10 @@ export async function fetchLessonPlansForRole(role: AccountRole): Promise<Lesson
         videoUrlCustom: data.videoUrlCustom ? String(data.videoUrlCustom) : undefined,
         videoTituloCustom: data.videoTituloCustom ? String(data.videoTituloCustom) : undefined,
         criadoEm: String(data.criadoEm || ''),
+        dataPrevista:
+          typeof data.dataPrevista === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.dataPrevista)
+            ? data.dataPrevista
+            : undefined,
         liberadaParaAlunos: Boolean(data.liberadaParaAlunos),
         autorizadoPor: String(data.autorizadoPor || ''),
         ownerId: String(data.ownerId || ''),
@@ -467,6 +471,10 @@ export async function saveLessonPlanToFirestore(
     recursoId: clip(plan.recursoId || '', 80),
     videoUrlCustom: clip(plan.videoUrlCustom || '', 300),
     videoTituloCustom: clip(plan.videoTituloCustom || '', 160),
+    dataPrevista:
+      plan.dataPrevista && /^\d{4}-\d{2}-\d{2}$/.test(plan.dataPrevista.trim())
+        ? plan.dataPrevista.trim()
+        : '',
     liberadaParaAlunos: Boolean(plan.liberadaParaAlunos),
     autorizadoPor: clip(plan.autorizadoPor || '', 120),
     updatedAt: serverTimestamp(),
@@ -630,6 +638,24 @@ export async function addSchoolClassToFirestore(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateSchoolClassInFirestore(turma: SchoolClass): Promise<void> {
+  const safeId = clip(turma.id.replace(/[^a-zA-Z0-9_-]/g, ''), 128);
+  if (!safeId) return;
+  const path = `schoolClasses/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'schoolClasses', safeId), {
+      nome: clip(turma.nome, 80, 'Turma'),
+      etapa: sanitizeStage(turma.etapa),
+      docente: clip(turma.docente, 120, 'Docente'),
+      disciplina: clip(turma.disciplina, 80, 'Geral'),
+      participacao: clip(turma.participacao, 10, '75%'),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 

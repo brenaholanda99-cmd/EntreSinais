@@ -123,7 +123,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'titulo', 'disciplina', 'etapa', 'serie', 'tema', 'objetivos', 'roteiro',
-          'recursoId', 'videoUrlCustom', 'videoTituloCustom', 'criadoEm',
+          'recursoId', 'videoUrlCustom', 'videoTituloCustom', 'criadoEm', 'dataPrevista',
           'liberadaParaAlunos', 'autorizadoPor', 'ownerId', 'createdAt', 'updatedAt'
         ]) &&
         data.titulo is string && data.titulo.size() >= 2 && data.titulo.size() <= 160 &&
@@ -137,6 +137,11 @@ service cloud.firestore {
         data.videoUrlCustom is string && data.videoUrlCustom.size() <= 300 &&
         data.videoTituloCustom is string && data.videoTituloCustom.size() <= 160 &&
         data.criadoEm is string && data.criadoEm.size() >= 4 && data.criadoEm.size() <= 30 &&
+        (!('dataPrevista' in data) || (
+          data.dataPrevista is string &&
+          data.dataPrevista.size() <= 10 &&
+          data.dataPrevista.matches('^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$')
+        )) &&
         data.liberadaParaAlunos is bool &&
         data.autorizadoPor is string && data.autorizadoPor.size() <= 120 &&
         isValidId(data.ownerId) &&
@@ -348,8 +353,8 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'titulo', 'disciplina', 'etapa', 'serie', 'tema', 'objetivos', 'roteiro',
-          'recursoId', 'videoUrlCustom', 'videoTituloCustom', 'liberadaParaAlunos',
-          'autorizadoPor', 'updatedAt'
+          'recursoId', 'videoUrlCustom', 'videoTituloCustom', 'dataPrevista',
+          'liberadaParaAlunos', 'autorizadoPor', 'updatedAt'
         ]);
 
       allow delete: if isValidId(planId) && isProfessorOrGestor();

@@ -125,10 +125,6 @@ body.reduce-motion *::after {
   outline-offset: 2px;
 }
 
-.print-sheet-only {
-  display: none;
-}
-
 @media print {
   @page {
     margin: 14mm;
@@ -139,8 +135,21 @@ body.reduce-motion *::after {
   body.print-sheet-active .print-hide-on-sheet {
     display: none !important;
   }
-  body.print-sheet-active .print-sheet-only {
-    display: block !important;
+  body.print-sheet-active .print-overlay-root {
+    position: static !important;
+    inset: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+  }
+  body.print-sheet-active .print-paper-card {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
   }
   body {
     background: #ffffff !important;

@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Bell,
+  CalendarDays,
   Check,
   CheckCircle2,
   ExternalLink,
@@ -19,11 +20,19 @@ import type {
   LibraryItem,
   ProjectionPayload,
   QuizQuestion,
+  SchoolInfo,
   SignPracticeItem,
   StudentProgressRecord,
   YouTubeVideoRef,
 } from '../types/entresinais';
+import {
+  formatPlannedDateBr,
+  getRelativeDateStatus,
+  getTodayIsoDate,
+  isValidIsoDate,
+} from '../utils/lessonSchedule';
 import { buildYouTubeWatchUrl, extractYouTubeId } from '../utils/youtube';
+import { LessonSchedulePanel } from './LessonSchedulePanel';
 import { YouTubeVideoCard } from './YouTubeVideoCard';
 
 const SignIdentificationActivity = lazy(() =>
@@ -39,6 +48,7 @@ interface EstudanteViewProps {
   quizzes: QuizQuestion[];
   signItems: SignPracticeItem[];
   activityConfig: ActivityAccessConfig;
+  escolaInfo?: SchoolInfo;
   isTeacherPreview: boolean;
   quizIndex: number;
   onChangeQuizIndex: (index: number) => void;
@@ -117,6 +127,7 @@ export function EstudanteView({
   quizzes,
   signItems,
   activityConfig,
+  escolaInfo,
   isTeacherPreview,
   quizIndex,
   onChangeQuizIndex,
@@ -206,6 +217,9 @@ export function EstudanteView({
           ),
     [releasedPlans, seenPlanIds, isTeacherPreview]
   );
+
+  const [showSchedule, setShowSchedule] = useState(false);
+  const todayIso = useMemo(() => getTodayIsoDate(), []);
 
   const atribuicoes = useMemo(() => {
     const filtered = releasedPlans.filter((p) => !etapaFiltro || p.etapa === etapaFiltro);
@@ -469,6 +483,14 @@ export function EstudanteView({
           <p className="mt-1 text-sm text-[var(--es-muted)]">
             Pratique com quizzes das aulas liberadas e treine sinais em 3D.
           </p>
+          {escolaInfo?.nome?.trim() && (
+            <p className="mt-1 text-xs font-semibold text-[var(--es-green)]">
+              {escolaInfo.nome}
+              {escolaInfo.rede || escolaInfo.uf
+                ? ` · ${[escolaInfo.rede, escolaInfo.uf].filter(Boolean).join(' · ')}`
+                : ''}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-col gap-1.5 min-w-[220px]">
@@ -747,6 +769,44 @@ export function EstudanteView({
             )}
           </div>
 
+          {(() => {
+            const scheduled = atribuicoes.filter((a) => isValidIsoDate(a.dataPrevista));
+            if (scheduled.length === 0) return null;
+            return (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--es-border)] bg-[var(--es-blue-soft)] px-3.5 py-2.5 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-[var(--es-blue-dark)] tabular-nums">
+                    <CalendarDays className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {scheduled.length}{' '}
+                      {scheduled.length === 1
+                        ? 'aula com data prevista no calendário'
+                        : 'aulas com data prevista no calendário'}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowSchedule((prev) => !prev)}
+                    aria-expanded={showSchedule}
+                    className="rounded-lg border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1 font-bold text-[var(--es-blue-dark)] hover:bg-[var(--es-bg)] cursor-pointer whitespace-nowrap"
+                  >
+                    {showSchedule ? 'Ocultar calendário' : 'Ver calendário'}
+                  </button>
+                </div>
+                {showSchedule && (
+                  <LessonSchedulePanel
+                    plans={atribuicoes}
+                    mode="student"
+                    onOpenStudentPlan={(plan) => {
+                      markPlanAsSeen(plan.id);
+                      handleOpenActivityGuide(plan);
+                    }}
+                  />
+                )}
+              </div>
+            );
+          })()}
+
           {atribuicoes.length === 0 ? (
             <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] p-5 text-center space-y-2">
               <Lock className="h-6 w-6 mx-auto text-[var(--es-amber-text)]" aria-hidden="true" />
@@ -794,6 +854,26 @@ export function EstudanteView({
                       </div>
                     </div>
                     <h3 className="text-base font-bold text-[var(--es-blue-dark)]">{ativ.titulo}</h3>
+                    {isValidIsoDate(ativ.dataPrevista) && (() => {
+                      const rel = getRelativeDateStatus(ativ.dataPrevista!, todayIso);
+                      return (
+                        <p>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                              rel.bucket === 'hoje'
+                                ? 'bg-[var(--es-amber)] text-[#0D2136]'
+                                : rel.bucket === 'proxima'
+                                  ? 'bg-[var(--es-blue-soft)] text-[var(--es-blue-dark)]'
+                                  : 'border border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-muted)]'
+                            }`}
+                          >
+                            <CalendarDays className="h-3 w-3" aria-hidden="true" />
+                            <span>Prevista: {formatPlannedDateBr(ativ.dataPrevista)}</span>
+                            <span>· {rel.label}</span>
+                          </span>
+                        </p>
+                      );
+                    })()}
                     <p className="text-sm text-[var(--es-muted)]">{ativ.tema}</p>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
