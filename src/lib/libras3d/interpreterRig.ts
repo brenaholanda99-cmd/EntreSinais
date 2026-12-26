@@ -353,19 +353,40 @@ export function createInterpreterRig(): InterpreterRig {
       metalness: 0.04,
     })
   );
-  // Camiseta verde da identidade EntreSinais: alto contraste com as mãos diante do tronco
+  // Camiseta verde da identidade EntreSinais: alto contraste com as mãos diante do tronco e sheen suave de tecido
   const blouseMat = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: 0x2f9a80,
-      roughness: 0.72,
-      metalness: 0.03,
+      roughness: 0.78,
+      metalness: 0.02,
+      sheen: 0.36,
+      sheenRoughness: 0.72,
+      sheenColor: new THREE.Color(0x5ec9af),
+    })
+  );
+  const blouseSeamMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x227965,
+      roughness: 0.84,
+      metalness: 0.02,
+    })
+  );
+  const blouseInnerMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x184f44,
+      roughness: 0.9,
+      metalness: 0,
+      side: THREE.DoubleSide,
     })
   );
   const blouseTrimMat = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: 0xf0b85c,
-      roughness: 0.64,
-      metalness: 0.06,
+      roughness: 0.62,
+      metalness: 0.04,
+      sheen: 0.22,
+      sheenRoughness: 0.68,
+      sheenColor: new THREE.Color(0xfce1a6),
     })
   );
   const hairMat = track(
@@ -377,36 +398,87 @@ export function createInterpreterRig(): InterpreterRig {
   );
   const browMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x1a100c,
-      roughness: 0.75,
+      color: 0x190f0b,
+      roughness: 0.72,
       metalness: 0.02,
     })
   );
   const scleraMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xfdfdfd,
-      roughness: 0.24,
+      color: 0xfaf8f6,
+      roughness: 0.2,
       metalness: 0,
     })
   );
+  // Íris procedural com anel limbal escuro e textura radial âmbar-castanho
+  const irisTexture = track(
+    (() => {
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const c = size / 2;
+        const bgGrad = ctx.createRadialGradient(c, c, size * 0.08, c, c, c);
+        bgGrad.addColorStop(0.0, '#0a0504');
+        bgGrad.addColorStop(0.32, '#1f1009');
+        bgGrad.addColorStop(0.56, '#4d2b18');
+        bgGrad.addColorStop(0.8, '#2d170c');
+        bgGrad.addColorStop(0.92, '#120805');
+        bgGrad.addColorStop(1.0, '#0c0503');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, size, size);
+
+        // Estrias radiais sutis para dar profundidade ao olhar
+        for (let i = 0; i < 64; i++) {
+          const angle = (i / 64) * Math.PI * 2;
+          const alpha = 0.08 + (i % 3) * 0.045;
+          ctx.strokeStyle = i % 2 === 0 ? `rgba(176, 114, 68, ${alpha})` : `rgba(24, 10, 6, ${alpha})`;
+          ctx.lineWidth = 2 + (i % 2);
+          ctx.beginPath();
+          ctx.moveTo(c + Math.cos(angle) * size * 0.19, c + Math.sin(angle) * size * 0.19);
+          ctx.lineTo(c + Math.cos(angle) * size * 0.43, c + Math.sin(angle) * size * 0.43);
+          ctx.stroke();
+        }
+        // Anel limbal suave
+        ctx.strokeStyle = 'rgba(10, 5, 4, 0.78)';
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.arc(c, c, size * 0.46, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      return tex;
+    })()
+  );
   const irisMat = track(
-    new THREE.MeshStandardMaterial({
-      color: 0x24140d,
-      roughness: 0.18,
-      metalness: 0.05,
+    new THREE.MeshPhysicalMaterial({
+      map: irisTexture,
+      roughness: 0.12,
+      metalness: 0.02,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.08,
     })
   );
   const pupilMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x0b0605, roughness: 0.15, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ color: 0x090504, roughness: 0.12, metalness: 0.04 })
+  );
+  const glintMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xffffff })
   );
   const mouthMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x3a0f0c, roughness: 0.6, metalness: 0 })
+    new THREE.MeshStandardMaterial({ color: 0x3a0f0c, roughness: 0.62, metalness: 0 })
   );
   const smileMat = track(
-    new THREE.MeshStandardMaterial({
-      color: 0xa04a3d,
-      roughness: 0.48,
+    new THREE.MeshPhysicalMaterial({
+      color: 0x9c463b,
+      roughness: 0.44,
       metalness: 0,
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.48,
     })
   );
   const pedestalMat = track(
@@ -443,65 +515,123 @@ export function createInterpreterRig(): InterpreterRig {
   baseRing.position.set(0, 0.76, 0.02);
   root.add(baseRing);
 
-  // --- Tronco Feminino / Blusa Casual Moderna ---
+  // --- Tronco Feminino Anatômico / Camiseta Esculpida (LatheGeometry, sem alterar pivôs do rig) ---
   const torsoGroup = new THREE.Group();
   root.add(torsoGroup);
 
-  const upperTorso = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.152, 0.122, 0.34, 24)),
-    blouseMat
-  );
-  upperTorso.scale.set(1.08, 1, 0.66);
-  upperTorso.position.set(0, 1.13, 0);
-  upperTorso.castShadow = true;
-  upperTorso.receiveShadow = true;
-  torsoGroup.add(upperTorso);
+  const torsoProfile: THREE.Vector2[] = [
+    new THREE.Vector2(0.0, 0.76),
+    new THREE.Vector2(0.138, 0.762),
+    new THREE.Vector2(0.149, 0.785),
+    new THREE.Vector2(0.143, 0.835),
+    new THREE.Vector2(0.13, 0.905),
+    new THREE.Vector2(0.121, 0.975), // cintura suave
+    new THREE.Vector2(0.128, 1.045),
+    new THREE.Vector2(0.144, 1.125), // costelas / tórax
+    new THREE.Vector2(0.155, 1.198), // peito suave
+    new THREE.Vector2(0.156, 1.258), // linha alta dos ombros
+    new THREE.Vector2(0.136, 1.318), // trapézio suave (encurta o pescoço visualmente)
+    new THREE.Vector2(0.096, 1.354),
+    new THREE.Vector2(0.076, 1.366), // abertura do pescoço
+    new THREE.Vector2(0.064, 1.352), // dobra interna da gola
+  ];
+  const sculptedTorsoGeo = track(new THREE.LatheGeometry(torsoProfile, 40));
+  const sculptedTorso = new THREE.Mesh(sculptedTorsoGeo, blouseMat);
+  sculptedTorso.scale.set(1.09, 1, 0.67);
+  sculptedTorso.castShadow = true;
+  sculptedTorso.receiveShadow = true;
+  torsoGroup.add(sculptedTorso);
 
-  const lowerTorso = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.122, 0.145, 0.22, 24)),
-    blouseMat
+  // Barra inferior discreta da camiseta apoiada suavemente no quadril
+  const hemBand = new THREE.Mesh(
+    track(new THREE.TorusGeometry(0.146, 0.008, 10, 40)),
+    blouseSeamMat
   );
-  lowerTorso.scale.set(1.06, 1, 0.68);
-  lowerTorso.position.set(0, 0.87, 0);
-  lowerTorso.castShadow = true;
-  lowerTorso.receiveShadow = true;
-  torsoGroup.add(lowerTorso);
+  hemBand.rotation.x = Math.PI / 2;
+  hemBand.scale.set(1.09, 0.67, 1);
+  hemBand.position.set(0, 0.774, 0);
+  torsoGroup.add(hemBand);
 
+  // Costura discreta na cintura/lateral (ajuda a ler a silhueta em ângulos 3/4)
+  for (const sx of [-1, 1]) {
+    const seamCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sx * 0.144 * 1.09, 0.785, 0),
+      new THREE.Vector3(sx * 0.123 * 1.09, 0.975, 0),
+      new THREE.Vector3(sx * 0.151 * 1.09, 1.198, 0),
+    ]);
+    const sideSeam = new THREE.Mesh(
+      track(new THREE.TubeGeometry(seamCurve, 14, 0.0032, 6, false)),
+      blouseSeamMat
+    );
+    torsoGroup.add(sideSeam);
+  }
+
+  // Ponte superior suave entre os ombros para encaixe contínuo das mangas
   const shoulderBridge = new THREE.Mesh(
-    track(createCapsule(0.072, 0.24, 14, 8)),
+    track(createCapsule(0.07, 0.245, 16, 8)),
     blouseMat
   );
   shoulderBridge.rotation.z = Math.PI / 2;
-  shoulderBridge.scale.set(1, 0.86, 0.7);
-  shoulderBridge.position.set(0, 1.275, 0);
+  shoulderBridge.scale.set(1, 0.9, 0.7);
+  shoulderBridge.position.set(0, 1.286, 0);
   shoulderBridge.castShadow = true;
+  shoulderBridge.receiveShadow = true;
   torsoGroup.add(shoulderBridge);
 
-  // Gola em V elegante / detalhe casual
-  const collarRing = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.068, 0.015, 10, 24)),
+  // Gola careca mais alta com leve curva frontal e forro interno para dar espessura de tecido
+  const innerCollar = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.068, 0.073, 0.024, 28, 1, true)),
+    blouseInnerMat
+  );
+  innerCollar.scale.set(1.06, 1, 0.86);
+  innerCollar.position.set(0, 1.36, 0.009);
+  torsoGroup.add(innerCollar);
+
+  const collarPoints: THREE.Vector3[] = [];
+  const collarSamples = 32;
+  for (let i = 0; i <= collarSamples; i++) {
+    const a = (i / collarSamples) * Math.PI * 2;
+    const x = Math.sin(a) * 0.076;
+    const z = Math.cos(a) * 0.069 + 0.01;
+    // Leve queda frontal suave sem expor pescoço em excesso
+    const frontFactor = Math.max(0, Math.cos(a));
+    const vDip = Math.pow(frontFactor, 2.4) * 0.018;
+    const y = 1.368 - vDip + Math.abs(Math.sin(a)) * 0.003;
+    collarPoints.push(new THREE.Vector3(x, y, z));
+  }
+  const collarCurve = new THREE.CatmullRomCurve3(collarPoints, true);
+  const collarRib = new THREE.Mesh(
+    track(new THREE.TubeGeometry(collarCurve, 44, 0.011, 10, true)),
     blouseTrimMat
   );
-  collarRing.rotation.x = Math.PI / 2 + 0.24;
-  collarRing.position.set(0, 1.325, 0.018);
-  torsoGroup.add(collarRing);
+  collarRib.castShadow = true;
+  torsoGroup.add(collarRib);
 
-  // Ombros arredondados escondem a junção dos braços e dão silhueta mais natural
-  const shoulderGeo = track(new THREE.SphereGeometry(0.052, 20, 16));
+  const collarStitch = new THREE.Mesh(
+    track(new THREE.TubeGeometry(collarCurve, 44, 0.0126, 8, true)),
+    blouseSeamMat
+  );
+  collarStitch.position.set(0, -0.0085, 0);
+  collarStitch.scale.set(1.04, 0.72, 1.04);
+  torsoGroup.add(collarStitch);
+
+  // Ombros arredondados escondem a junção dos braços e dão silhueta natural
+  const shoulderGeo = track(new THREE.SphereGeometry(0.053, 22, 18));
   for (const sx of [-1, 1]) {
     const shoulder = new THREE.Mesh(shoulderGeo, blouseMat);
-    shoulder.scale.set(1, 0.95, 0.9);
-    shoulder.position.set(sx * 0.188, 1.268, 0.006);
+    shoulder.scale.set(1.02, 0.96, 0.9);
+    shoulder.position.set(sx * 0.188, 1.268, 0.005);
     shoulder.castShadow = true;
+    shoulder.receiveShadow = true;
     torsoGroup.add(shoulder);
   }
 
-  // --- Pescoço e cabeça (rosto livre: testa, sobrancelhas e olhos legíveis para as marcações não-manuais) ---
+  // --- Pescoço e cabeça (headGroup mantém posição exata para preservar poses no rosto) ---
   const neck = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.048, 0.056, 0.14, 24)),
+    track(new THREE.CylinderGeometry(0.054, 0.066, 0.115, 24)),
     skinShadowMat
   );
-  neck.position.set(0, 1.375, 0.006);
+  neck.position.set(0, 1.394, 0.007);
   neck.castShadow = true;
   root.add(neck);
 
@@ -522,12 +652,35 @@ export function createInterpreterRig(): InterpreterRig {
   jaw.castShadow = true;
   headGroup.add(jaw);
 
-  const earGeo = track(new THREE.SphereGeometry(0.021, 14, 12));
+  // Orelhas esculpidas com hélice curva, lóbulo suave e concha interna sombreada
+  const earHelixGeo = track(new THREE.TorusGeometry(0.017, 0.0056, 10, 22, Math.PI * 1.48));
+  const earConchaGeo = track(new THREE.SphereGeometry(0.0135, 14, 12));
+  const earLobeGeo = track(new THREE.SphereGeometry(0.0085, 12, 10));
   for (const sx of [-1, 1]) {
-    const ear = new THREE.Mesh(earGeo, skinMat);
-    ear.scale.set(0.45, 1, 0.65);
-    ear.position.set(sx * 0.105, 0.112, 0);
-    headGroup.add(ear);
+    const earGrp = new THREE.Group();
+    earGrp.position.set(sx * 0.104, 0.114, -0.004);
+    earGrp.rotation.y = sx * -0.22;
+    earGrp.rotation.z = sx * -0.08;
+
+    const concha = new THREE.Mesh(earConchaGeo, skinShadowMat);
+    concha.scale.set(0.36, 1.16, 0.72);
+    concha.position.set(sx * -0.002, -0.001, -0.002);
+    earGrp.add(concha);
+
+    const helix = new THREE.Mesh(earHelixGeo, skinMat);
+    helix.scale.set(0.75, 1.18, 0.85);
+    helix.rotation.y = Math.PI / 2;
+    helix.rotation.z = sx > 0 ? -Math.PI * 0.28 : -Math.PI * 0.22;
+    helix.position.set(sx * 0.001, 0.004, -0.001);
+    helix.castShadow = true;
+    earGrp.add(helix);
+
+    const lobe = new THREE.Mesh(earLobeGeo, skinMat);
+    lobe.scale.set(0.68, 1.05, 0.85);
+    lobe.position.set(sx * 0.001, -0.018, 0.001);
+    earGrp.add(lobe);
+
+    headGroup.add(earGrp);
   }
 
   // Cabelo crespo curto, recuado para deixar a testa e as sobrancelhas visíveis
@@ -570,12 +723,28 @@ export function createInterpreterRig(): InterpreterRig {
   nose.position.set(0, 0.104, 0.106);
   headGroup.add(nose);
 
-  // Olhos grandes com pálpebras: o piscar fecha a pálpebra em vez de achatar o olho
+  // Olhos grandes com íris detalhada (anel limbal + estrias), brilho duplo e pálpebras
   const lidGeo = track(new THREE.SphereGeometry(0.0232, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.58));
-  const scleraGeo = track(new THREE.SphereGeometry(0.0205, 20, 16));
-  const irisGeo = track(new THREE.SphereGeometry(0.0132, 18, 14));
-  const pupilGeo = track(new THREE.SphereGeometry(0.0072, 14, 10));
+  const scleraGeo = track(new THREE.SphereGeometry(0.0205, 22, 18));
+  const irisGeo = track(new THREE.CircleGeometry(0.0124, 24));
+  const irisPos = irisGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < irisPos.count; i++) {
+    const ix = irisPos.getX(i);
+    const iy = irisPos.getY(i);
+    const r2 = ix * ix + iy * iy;
+    irisPos.setZ(i, -r2 * 15.5);
+  }
+  irisGeo.computeVertexNormals();
+  const pupilGeo = track(new THREE.CircleGeometry(0.0061, 18));
+  const pupilPos = pupilGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pupilPos.count; i++) {
+    const px = pupilPos.getX(i);
+    const py = pupilPos.getY(i);
+    pupilPos.setZ(i, -(px * px + py * py) * 15.5);
+  }
+  pupilGeo.computeVertexNormals();
   const glintGeo = track(new THREE.SphereGeometry(0.0029, 8, 8));
+  const glintSmallGeo = track(new THREE.SphereGeometry(0.0014, 8, 8));
   const eyeLids: THREE.Group[] = [];
   const buildEye = (xOffset: number) => {
     const eyeGrp = new THREE.Group();
@@ -586,18 +755,21 @@ export function createInterpreterRig(): InterpreterRig {
     eyeGrp.add(sclera);
 
     const iris = new THREE.Mesh(irisGeo, irisMat);
-    iris.scale.set(1, 1, 0.5);
-    iris.position.set(0, 0, 0.0092);
+    iris.position.set(0, 0, 0.0149);
     eyeGrp.add(iris);
 
     const pupil = new THREE.Mesh(pupilGeo, pupilMat);
-    pupil.scale.set(1, 1, 0.5);
-    pupil.position.set(0, 0, 0.0124);
+    pupil.position.set(0, 0, 0.0153);
     eyeGrp.add(pupil);
 
-    const glint = new THREE.Mesh(glintGeo, scleraMat);
-    glint.position.set(0.0042, 0.0046, 0.0148);
+    // Brilho principal + reflexo secundário suave para olhar atento em Libras
+    const glint = new THREE.Mesh(glintGeo, glintMat);
+    glint.position.set(0.0044, 0.0046, 0.0159);
     eyeGrp.add(glint);
+
+    const glintSmall = new THREE.Mesh(glintSmallGeo, glintMat);
+    glintSmall.position.set(-0.0038, -0.0036, 0.0156);
+    eyeGrp.add(glintSmall);
 
     const lidPivot = new THREE.Group();
     const lid = new THREE.Mesh(lidGeo, skinMat);
@@ -613,18 +785,39 @@ export function createInterpreterRig(): InterpreterRig {
   const rightEye = buildEye(-0.038);
   headGroup.add(leftEye, rightEye);
 
-  // Sobrancelhas animáveis sobre a pele da testa
-  const browGeo = track(createCapsule(0.0064, 0.034, 10, 6));
+  // Sobrancelhas afiladas nas pontas e levemente arqueadas (mantém pivô/eixo Y idêntico ao rig)
+  const browProfile: THREE.Vector2[] = [
+    new THREE.Vector2(0.0, -0.0245),
+    new THREE.Vector2(0.0028, -0.021),
+    new THREE.Vector2(0.0056, -0.012),
+    new THREE.Vector2(0.0068, 0.0),
+    new THREE.Vector2(0.0064, 0.011),
+    new THREE.Vector2(0.0042, 0.02),
+    new THREE.Vector2(0.0, 0.024),
+  ];
+  const browGeo = track(new THREE.LatheGeometry(browProfile, 14));
+  // Leve curvatura frontal no arco da sobrancelha para acompanhar a testa
+  const browPosAttr = browGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < browPosAttr.count; i++) {
+    const py = browPosAttr.getY(i);
+    const px = browPosAttr.getX(i);
+    const archX = -Math.pow(py / 0.024, 2) * 0.0046;
+    browPosAttr.setX(i, px + archX);
+  }
+  browGeo.computeVertexNormals();
+
   const leftEyebrow = new THREE.Mesh(browGeo, browMat);
+  leftEyebrow.scale.set(0.85, 1, 0.72);
   leftEyebrow.rotation.set(-0.32, 0, Math.PI / 2 - 0.09);
-  leftEyebrow.position.set(0.039, BROW_BASE_Y, 0.086);
+  leftEyebrow.position.set(0.039, BROW_BASE_Y, 0.0885);
 
   const rightEyebrow = new THREE.Mesh(browGeo, browMat);
+  rightEyebrow.scale.set(0.85, 1, 0.72);
   rightEyebrow.rotation.set(-0.32, 0, Math.PI / 2 + 0.09);
-  rightEyebrow.position.set(-0.039, BROW_BASE_Y, 0.086);
+  rightEyebrow.position.set(-0.039, BROW_BASE_Y, 0.0885);
   headGroup.add(leftEyebrow, rightEyebrow);
 
-  // Boca: interior escuro, dentes superiores, lábio superior e curva do sorriso (lábio inferior)
+  // Boca esculpida: interior escuro, dentes superiores, arco do cupido e lábio inferior suave
   const mouthInterior = new THREE.Mesh(track(new THREE.SphereGeometry(0.02, 18, 12)), mouthMat);
   mouthInterior.scale.set(1.05, 0.34, 0.22);
   mouthInterior.position.set(0, 0.07, 0.0985);
@@ -635,16 +828,48 @@ export function createInterpreterRig(): InterpreterRig {
   teeth.position.set(0, 0.0745, 0.1);
   headGroup.add(teeth);
 
-  const upperLip = new THREE.Mesh(track(createCapsule(0.0041, 0.03, 8, 6)), smileMat);
-  upperLip.rotation.z = Math.PI / 2;
-  upperLip.position.set(0, 0.0785, 0.0985);
+  const upperLipCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.022, -0.0022, -0.001),
+    new THREE.Vector3(-0.011, 0.0018, 0.0016),
+    new THREE.Vector3(-0.0045, 0.0032, 0.0028), // pico esquerdo do arco do cupido
+    new THREE.Vector3(0, 0.0014, 0.0026),       // vale central suave
+    new THREE.Vector3(0.0045, 0.0032, 0.0028),  // pico direito do arco do cupido
+    new THREE.Vector3(0.011, 0.0018, 0.0016),
+    new THREE.Vector3(0.022, -0.0022, -0.001),
+  ]);
+  const upperLipGeo = track(new THREE.TubeGeometry(upperLipCurve, 28, 0.0042, 10, false));
+  const upperLipAttr = upperLipGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < upperLipAttr.count; i++) {
+    const px = upperLipAttr.getX(i);
+    const t = Math.min(1, Math.abs(px) / 0.022);
+    const taper = 1 - Math.pow(t, 2.2) * 0.62;
+    const centerY = Math.sin((1 - t) * Math.PI * 0.5) * 0.001;
+    upperLipAttr.setY(i, centerY + (upperLipAttr.getY(i) - centerY) * taper);
+    upperLipAttr.setZ(i, upperLipAttr.getZ(i) * (0.78 + 0.22 * taper));
+  }
+  upperLipGeo.computeVertexNormals();
+  const upperLip = new THREE.Mesh(upperLipGeo, smileMat);
+  upperLip.position.set(0, 0.0772, 0.0985);
   headGroup.add(upperLip);
 
-  const smileMesh = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.022, 0.0052, 10, 22, Math.PI * 0.74)),
-    smileMat
-  );
-  smileMesh.rotation.z = Math.PI + Math.PI * 0.13;
+  const lowerLipCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.0205, -0.0082, -0.0012),
+    new THREE.Vector3(-0.011, -0.016, 0.0022),
+    new THREE.Vector3(0, -0.0185, 0.0034),
+    new THREE.Vector3(0.011, -0.016, 0.0022),
+    new THREE.Vector3(0.0205, -0.0082, -0.0012),
+  ]);
+  const lowerLipGeo = track(new THREE.TubeGeometry(lowerLipCurve, 28, 0.0056, 10, false));
+  const lowerLipAttr = lowerLipGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < lowerLipAttr.count; i++) {
+    const px = lowerLipAttr.getX(i);
+    const t = Math.min(1, Math.abs(px) / 0.0205);
+    const taper = 1 - Math.pow(t, 2.0) * 0.64;
+    const baseCurveY = -0.0185 + Math.pow(t, 1.8) * 0.0103;
+    lowerLipAttr.setY(i, baseCurveY + (lowerLipAttr.getY(i) - baseCurveY) * taper);
+  }
+  lowerLipGeo.computeVertexNormals();
+  const smileMesh = new THREE.Mesh(lowerLipGeo, smileMat);
   smileMesh.position.set(0, 0.0825, 0.0985);
   headGroup.add(smileMesh);
 
@@ -655,20 +880,36 @@ export function createInterpreterRig(): InterpreterRig {
     const shoulderX = side === 'right' ? -0.188 : 0.188;
 
     const upperArmGroup = new THREE.Group();
+    // Manga curta esculpida (LatheGeometry) com costura discreta e barra na borda
+    const sleeveProfile: THREE.Vector2[] = [
+      new THREE.Vector2(0.0495, -0.004),
+      new THREE.Vector2(0.0505, 0.022),
+      new THREE.Vector2(0.0485, 0.058),
+      new THREE.Vector2(0.045, 0.096),
+      new THREE.Vector2(0.0432, 0.114),
+    ];
     const sleeve = new THREE.Mesh(
-      track(new THREE.CylinderGeometry(0.049, 0.044, 0.115, 14)),
+      track(new THREE.LatheGeometry(sleeveProfile, 24)),
       blouseMat
     );
-    sleeve.position.y = 0.055;
     sleeve.castShadow = true;
+    sleeve.receiveShadow = true;
     upperArmGroup.add(sleeve);
 
+    const sleeveStitch = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.0442, 0.0022, 8, 24)),
+      blouseSeamMat
+    );
+    sleeveStitch.rotation.x = Math.PI / 2;
+    sleeveStitch.position.y = 0.102;
+    upperArmGroup.add(sleeveStitch);
+
     const sleeveRim = new THREE.Mesh(
-      track(new THREE.TorusGeometry(0.043, 0.0055, 8, 16)),
+      track(new THREE.TorusGeometry(0.043, 0.0056, 10, 24)),
       blouseTrimMat
     );
     sleeveRim.rotation.x = Math.PI / 2;
-    sleeveRim.position.y = 0.112;
+    sleeveRim.position.y = 0.113;
     upperArmGroup.add(sleeveRim);
 
     const upperSkin = new THREE.Mesh(

@@ -1,9 +1,11 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowRight,
   Bell,
   Check,
   CheckCircle2,
   ExternalLink,
+  Flag,
   HelpCircle,
   Lock,
   MonitorPlay,
@@ -139,6 +141,14 @@ export function EstudanteView({
   const [showQuizVideo, setShowQuizVideo] = useState(false);
   const [localQuizResults, setLocalQuizResults] = useState<Record<string, boolean>>({});
   const [openActivityVideoId, setOpenActivityVideoId] = useState<string | null>(null);
+  const [quizReviewOnly, setQuizReviewOnly] = useState(false);
+  const [quizReviewIds, setQuizReviewIds] = useState<string[]>([]);
+  const [quizReviewIdx, setQuizReviewIdx] = useState(0);
+  const [quizReviewPicked, setQuizReviewPicked] = useState<number | null>(null);
+  const [signFocusRequest, setSignFocusRequest] = useState<{
+    kind: 'desafio' | 'alfabeto' | 'revisao';
+    seq: number;
+  } | null>(null);
   const studentStorageUid = isPersistedStudent ? studentProgress?.uid : undefined;
   const [seenPlanIds, setSeenPlanIds] = useState<Set<string> | null>(() =>
     readSeenPlanIds(studentStorageUid)
@@ -242,12 +252,33 @@ export function EstudanteView({
     return matched.length > 0 ? matched : byStage;
   }, [quizzes, etapaFiltro, quizScope, atribuicoes, isTeacherPreview]);
 
-  const safeIndex = filteredQuizzes.length > 0 ? quizIndex % filteredQuizzes.length : 0;
-  const currentQuiz = filteredQuizzes[safeIndex];
+  const quizReviewCandidates = useMemo(
+    () => filteredQuizzes.filter((q) => quizSessionResults[q.id] === false),
+    [filteredQuizzes, quizSessionResults]
+  );
+
+  const displayedQuizzes = useMemo(() => {
+    if (!quizReviewOnly) return filteredQuizzes;
+    if (quizReviewIds.length === 0) return [];
+    const byId = new Map(filteredQuizzes.map((q) => [q.id, q]));
+    return quizReviewIds
+      .map((id) => byId.get(id))
+      .filter((q): q is QuizQuestion => Boolean(q));
+  }, [quizReviewOnly, quizReviewIds, filteredQuizzes]);
+
+  const safeIndex = quizReviewOnly
+    ? displayedQuizzes.length > 0
+      ? quizReviewIdx % displayedQuizzes.length
+      : 0
+    : filteredQuizzes.length > 0
+      ? quizIndex % filteredQuizzes.length
+      : 0;
+  const currentQuiz = displayedQuizzes[safeIndex];
   const currentQuizId = currentQuiz?.id ?? null;
 
   useEffect(() => {
     setSelectedAnswer(null);
+    setQuizReviewPicked(null);
     setShowQuizHint(false);
     setShowQuizVideo(false);
   }, [currentQuizId]);
@@ -296,8 +327,83 @@ export function EstudanteView({
     });
   };
 
+  const startQuizReview = () => {
+    const ids = quizReviewCandidates.map((q) => q.id);
+    setQuizReviewOnly(true);
+    setQuizReviewIds(ids);
+    setQuizReviewIdx(0);
+    setQuizReviewPicked(null);
+    setSelectedAnswer(null);
+    setShowQuizHint(false);
+    setShowQuizVideo(false);
+    document
+      .getElementById('quiz-estudante-card')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const exitQuizReview = () => {
+    setQuizReviewOnly(false);
+    setQuizReviewIds([]);
+    setQuizReviewIdx(0);
+    setQuizReviewPicked(null);
+    setSelectedAnswer(null);
+    setShowQuizHint(false);
+    setShowQuizVideo(false);
+  };
+
+  const jumpToSignArea = (kind: 'desafio' | 'alfabeto' | 'revisao') => {
+    setSignFocusRequest({ kind, seq: Date.now() });
+    window.setTimeout(() => {
+      document
+        .getElementById('pratica-sinais-section')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 40);
+  };
+
+  // Summary metrics for the "Continuar de onde parei" progress panel
+  const totalSignCount = signItems.length;
+  const signDoneCount = useMemo(() => {
+    if (!studentProgress) return 0;
+    const validIds = new Set(signItems.map((it) => it.id));
+    return studentProgress.signCorrectIds.filter((id) => validIds.has(id)).length;
+  }, [studentProgress, signItems]);
+
+  const signReviewCount = useMemo(() => {
+    if (!studentProgress) return 0;
+    const wrongSet = new Set(studentProgress.signWrongIds);
+    const doubtIds = new Set(
+      studentProgress.signDoubtMarks.map((mk) => mk.split('|')[0]).filter(Boolean)
+    );
+    return signItems.filter((it) => wrongSet.has(it.id) || doubtIds.has(it.id)).length;
+  }, [studentProgress, signItems]);
+
+  const alphabetDoneCount = studentProgress ? Math.min(26, studentProgress.alphabetPracticed.length) : 0;
+  const totalQuizCount = filteredQuizzes.length;
+  const quizDoneCount = useMemo(() => {
+    return filteredQuizzes.filter((q) => quizSessionResults[q.id] === true).length;
+  }, [filteredQuizzes, quizSessionResults]);
+
+  const totalPendingReview = signReviewCount + quizReviewCandidates.length;
+
+  const signPct = totalSignCount > 0 ? Math.round((signDoneCount / totalSignCount) * 100) : 0;
+  const alphaPct = Math.round((alphabetDoneCount / 26) * 100);
+  const quizPct = totalQuizCount > 0 ? Math.round((quizDoneCount / totalQuizCount) * 100) : 0;
+
   const handleSelectQuizOption = (idx: number) => {
     if (!currentQuiz) return;
+    if (quizReviewOnly) {
+      if (quizReviewPicked !== null) return;
+      const isRight = idx === currentQuiz.correta;
+      setQuizReviewPicked(idx);
+      if (!isPersistedStudent) {
+        setLocalQuizResults((prev) => ({
+          ...prev,
+          [currentQuiz.id]: isRight,
+        }));
+      }
+      onRecordQuizAnswer?.(currentQuiz.id, isRight);
+      return;
+    }
     const alreadySaved = quizSessionResults[currentQuiz.id] !== undefined;
     if (selectedAnswer !== null || alreadySaved) return;
     const isRight = idx === currentQuiz.correta;
@@ -321,14 +427,25 @@ export function EstudanteView({
 
   const handleNextQuestion = () => {
     setSelectedAnswer(null);
+    setQuizReviewPicked(null);
     setShowQuizHint(false);
     setShowQuizVideo(false);
+    if (quizReviewOnly) {
+      if (displayedQuizzes.length > 0) {
+        setQuizReviewIdx((prev) => (prev + 1) % displayedQuizzes.length);
+      }
+      return;
+    }
     if (filteredQuizzes.length > 0) {
       onChangeQuizIndex((safeIndex + 1) % filteredQuizzes.length);
     }
   };
 
   const handleResetQuiz = () => {
+    setQuizReviewOnly(false);
+    setQuizReviewIds([]);
+    setQuizReviewIdx(0);
+    setQuizReviewPicked(null);
     setSelectedAnswer(null);
     setShowQuizHint(false);
     setShowQuizVideo(false);
@@ -363,6 +480,7 @@ export function EstudanteView({
             value={etapaFiltro}
             onChange={(e) => {
               setEtapaFiltro(e.target.value);
+              exitQuizReview();
               onChangeQuizIndex(0);
               setSelectedAnswer(null);
               setShowQuizHint(false);
@@ -378,21 +496,180 @@ export function EstudanteView({
         </div>
       </div>
 
-      <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-green-soft)] p-4 text-sm text-[var(--es-text)] space-y-1.5">
-        <p>
-          <strong className="text-[var(--es-green)]">Histórico contínuo e apoio docente:</strong> Seus
-          acertos nos desafios, no quiz e no alfabeto em Libras ficam salvos na sua conta para que
-          você retome de onde parou ao recarregar a página. Não há rankings públicos entre alunos;
-          suas dúvidas registradas ajudam o professor a saber quais sinais revisar em sala.
-        </p>
-        {isPersistedStudent && studentProgress && (
-          <p className="text-xs font-bold text-[var(--es-blue-dark)] tabular-nums">
-            Resumo salvo: {studentProgress.signCorrectIds.length} acertos nos sinais ·{' '}
-            {studentProgress.alphabetPracticed.length}/26 letras do alfabeto ·{' '}
-            {studentProgress.quizCorrectIds.length} acertos no quiz
+      {/* Painel "Continuar de onde parei" com barras de progresso por trilha */}
+      {isPersistedStudent && studentProgress ? (
+        <div
+          role="region"
+          aria-label="Seu progresso e atalhos para continuar estudando"
+          className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-4 sm:p-5 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold text-[var(--es-green)]">
+                Seu progresso salvo
+              </p>
+              <h2 className="text-base sm:text-lg font-extrabold text-[var(--es-blue-dark)]">
+                Continuar de onde parei
+              </h2>
+            </div>
+
+            {totalPendingReview > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (signReviewCount > 0 && (activityConfig.praticaSinaisLiberada || isTeacherPreview)) {
+                    jumpToSignArea('revisao');
+                  } else if (quizReviewCandidates.length > 0 && (activityConfig.quizLiberado || isTeacherPreview)) {
+                    startQuizReview();
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--es-amber)] bg-[var(--es-amber-soft)] px-3 py-1.5 text-xs font-bold text-[var(--es-amber-text)] hover:brightness-95 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  Revisar {totalPendingReview}{' '}
+                  {totalPendingReview === 1 ? 'erro ou dúvida' : 'erros e dúvidas'}
+                </span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {/* Trilha: Sinais 3D */}
+            <div className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] p-3.5 flex flex-col justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                  <span className="text-[var(--es-blue-dark)]">Sinais em 3D</span>
+                  <span className="text-[var(--es-muted)] tabular-nums">
+                    {signDoneCount}/{totalSignCount} ({signPct}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--es-border)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--es-btn-blue)] transition-all duration-300"
+                    style={{ width: `${signPct}%` }}
+                  />
+                </div>
+                {signReviewCount > 0 && (
+                  <p className="text-[11px] font-semibold text-[var(--es-amber-text)]">
+                    {signReviewCount} {signReviewCount === 1 ? 'sinal para revisar' : 'sinais para revisar'}
+                  </p>
+                )}
+              </div>
+              {activityConfig.praticaSinaisLiberada || isTeacherPreview ? (
+                <button
+                  type="button"
+                  onClick={() => jumpToSignArea('desafio')}
+                  className="inline-flex items-center justify-between gap-1 text-xs font-bold text-[var(--es-blue)] hover:underline cursor-pointer"
+                >
+                  <span>
+                    {signDoneCount === 0
+                      ? 'Começar sinais 3D'
+                      : `Continuar do sinal ${(studentProgress.lastSignIndex % Math.max(1, totalSignCount)) + 1}`}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              ) : (
+                <span className="text-[11px] text-[var(--es-muted)]">Aguardando liberação</span>
+              )}
+            </div>
+
+            {/* Trilha: Alfabeto A–Z */}
+            <div className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] p-3.5 flex flex-col justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                  <span className="text-[var(--es-blue-dark)]">Alfabeto A–Z</span>
+                  <span className="text-[var(--es-muted)] tabular-nums">
+                    {alphabetDoneCount}/26 ({alphaPct}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--es-border)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--es-btn-green)] transition-all duration-300"
+                    style={{ width: `${alphaPct}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-[var(--es-muted)]">
+                  {alphabetDoneCount === 26
+                    ? 'Todas as letras praticadas!'
+                    : `Faltam ${26 - alphabetDoneCount} letras`}
+                </p>
+              </div>
+              {activityConfig.praticaSinaisLiberada || isTeacherPreview ? (
+                <button
+                  type="button"
+                  onClick={() => jumpToSignArea('alfabeto')}
+                  className="inline-flex items-center justify-between gap-1 text-xs font-bold text-[var(--es-green)] hover:underline cursor-pointer"
+                >
+                  <span>{alphabetDoneCount === 0 ? 'Explorar alfabeto' : 'Continuar alfabeto'}</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              ) : (
+                <span className="text-[11px] text-[var(--es-muted)]">Aguardando liberação</span>
+              )}
+            </div>
+
+            {/* Trilha: Quiz */}
+            <div className="rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] p-3.5 flex flex-col justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                  <span className="text-[var(--es-blue-dark)]">Quiz da turma</span>
+                  <span className="text-[var(--es-muted)] tabular-nums">
+                    {totalQuizCount > 0 ? `${quizDoneCount}/${totalQuizCount} (${quizPct}%)` : '—'}
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--es-border)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--es-btn-blue)] transition-all duration-300"
+                    style={{ width: `${quizPct}%` }}
+                  />
+                </div>
+                {quizReviewCandidates.length > 0 && (
+                  <p className="text-[11px] font-semibold text-[var(--es-amber-text)]">
+                    {quizReviewCandidates.length}{' '}
+                    {quizReviewCandidates.length === 1 ? 'questão para revisar' : 'questões para revisar'}
+                  </p>
+                )}
+              </div>
+              {activityConfig.quizLiberado || isTeacherPreview ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    quizReviewCandidates.length > 0
+                      ? startQuizReview()
+                      : document
+                          .getElementById('quiz-estudante-card')
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  className="inline-flex items-center justify-between gap-1 text-xs font-bold text-[var(--es-blue)] hover:underline cursor-pointer"
+                >
+                  <span>
+                    {quizReviewCandidates.length > 0
+                      ? 'Revisar erros do quiz'
+                      : totalQuizCount === 0
+                        ? 'Sem questões liberadas'
+                        : 'Ir para o quiz'}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              ) : (
+                <span className="text-[11px] text-[var(--es-muted)]">Aguardando liberação</span>
+              )}
+            </div>
+          </div>
+
+          <p className="text-[11px] text-[var(--es-muted)]">
+            Sem rankings públicos entre alunos: suas dúvidas e acertos ficam salvos apenas para
+            orientar sua revisão e apoiar o professor em sala.
           </p>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-green-soft)] px-4 py-3 text-xs sm:text-sm text-[var(--es-text)]">
+          <strong className="text-[var(--es-green)]">Apoio sem ranking público:</strong> Os acertos
+          e dúvidas dos estudantes ficam salvos na conta de cada aluno para retomar de onde parou e
+          ajudar o docente a planejar revisões.
+        </div>
+      )}
 
       {isTeacherPreview && (
         <div className="rounded-xl border border-[var(--es-amber)] bg-[var(--es-amber-soft)] p-4 text-xs sm:text-sm text-[var(--es-text)]">
@@ -584,7 +861,10 @@ export function EstudanteView({
         </div>
 
         {/* Quiz Interativo Melhorado Baseado nos Vídeos */}
-        <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-4">
+        <div
+          id="quiz-estudante-card"
+          className="scroll-mt-24 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-4"
+        >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-xs font-semibold text-[var(--es-green)]">
@@ -605,6 +885,7 @@ export function EstudanteView({
                   type="button"
                   onClick={() => {
                     setQuizScope('atribuidas');
+                    exitQuizReview();
                     onChangeQuizIndex(0);
                     setSelectedAnswer(null);
                     setShowQuizHint(false);
@@ -622,6 +903,7 @@ export function EstudanteView({
                   type="button"
                   onClick={() => {
                     setQuizScope('todas');
+                    exitQuizReview();
                     onChangeQuizIndex(0);
                     setSelectedAnswer(null);
                     setShowQuizHint(false);
@@ -652,11 +934,40 @@ export function EstudanteView({
             </div>
           ) : (
             <>
+              {(quizReviewCandidates.length > 0 || quizReviewOnly) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--es-amber)] bg-[var(--es-amber-soft)] px-3 py-2 text-xs">
+                  <span className="text-[var(--es-text)]">
+                    {quizReviewOnly
+                      ? `Modo revisão: ${displayedQuizzes.length} ${
+                          displayedQuizzes.length === 1 ? 'questão' : 'questões'
+                        }`
+                      : `${quizReviewCandidates.length} ${
+                          quizReviewCandidates.length === 1
+                            ? 'questão marcada para revisão'
+                            : 'questões marcadas para revisão'
+                        }`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={quizReviewOnly ? exitQuizReview : startQuizReview}
+                    className={`rounded-md px-2.5 py-1 text-xs font-bold cursor-pointer whitespace-nowrap ${
+                      quizReviewOnly
+                        ? 'border border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)]'
+                        : 'bg-[var(--es-btn-blue)] text-white hover:bg-[var(--es-btn-blue-hover)]'
+                    }`}
+                  >
+                    {quizReviewOnly
+                      ? 'Voltar ao quiz completo'
+                      : `Revisar erros (${quizReviewCandidates.length})`}
+                  </button>
+                </div>
+              )}
+
               {currentQuiz && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold tabular-nums">
                   <span className="text-[var(--es-blue)]">
-                    Questão {safeIndex + 1} de {filteredQuizzes.length} · {currentQuiz.disciplina} (
-                    {currentQuiz.etapa})
+                    {quizReviewOnly ? 'Revisão' : 'Questão'} {safeIndex + 1} de{' '}
+                    {displayedQuizzes.length} · {currentQuiz.disciplina} ({currentQuiz.etapa})
                   </span>
                   <span className="text-[var(--es-green)]">
                     Acertos na sessão: {quizCorrectCount} / {quizAnsweredCount}
@@ -666,7 +977,9 @@ export function EstudanteView({
 
               {!currentQuiz ? (
                 <p className="text-sm text-[var(--es-muted)]">
-                  Nenhuma questão disponível para as atividades liberadas até o momento.
+                  {quizReviewOnly
+                    ? 'Nenhuma questão errada para revisar no momento!'
+                    : 'Nenhuma questão disponível para as atividades liberadas até o momento.'}
                 </p>
               ) : (
             <div className="space-y-4">
@@ -742,15 +1055,18 @@ export function EstudanteView({
 
               {(() => {
                 const savedQuizResult = quizSessionResults[currentQuiz.id];
-                const isAnswered = selectedAnswer !== null || savedQuizResult !== undefined;
+                const activeChosen = quizReviewOnly ? quizReviewPicked : selectedAnswer;
+                const isAnswered = quizReviewOnly
+                  ? quizReviewPicked !== null
+                  : selectedAnswer !== null || savedQuizResult !== undefined;
                 const isSavedCorrect =
-                  selectedAnswer !== null
-                    ? selectedAnswer === currentQuiz.correta
+                  activeChosen !== null
+                    ? activeChosen === currentQuiz.correta
                     : savedQuizResult === true;
 
                 return (
                   <>
-                    {savedQuizResult !== undefined && selectedAnswer === null && (
+                    {!quizReviewOnly && savedQuizResult !== undefined && selectedAnswer === null && (
                       <div className="rounded-lg border border-[var(--es-border)] bg-[var(--es-blue-soft)] px-3 py-2 text-xs font-semibold text-[var(--es-blue-dark)]">
                         Questão já respondida nesta série:{' '}
                         {savedQuizResult ? 'acerto salvo' : 'marcada para revisão'}.
@@ -760,7 +1076,7 @@ export function EstudanteView({
                     <div className="space-y-2.5">
                       {currentQuiz.opcoes.map((opcao, idx) => {
                         const isCorrect = idx === currentQuiz.correta;
-                        const isChosen = idx === selectedAnswer;
+                        const isChosen = idx === activeChosen;
 
                         let stateClasses =
                           'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:border-[var(--es-blue)] hover:bg-[var(--es-blue-soft)]';
@@ -812,14 +1128,19 @@ export function EstudanteView({
 
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--es-border)]">
                 <div className="flex flex-wrap gap-1">
-                  {filteredQuizzes.map((qItem, idx) => (
+                  {displayedQuizzes.map((qItem, idx) => (
                     <button
                       key={qItem.id}
                       type="button"
-                      aria-label={`Ir para questão ${idx + 1}`}
+                      aria-label={`Ir para ${quizReviewOnly ? 'revisão' : 'questão'} ${idx + 1}`}
                       onClick={() => {
-                        onChangeQuizIndex(idx);
+                        if (quizReviewOnly) {
+                          setQuizReviewIdx(idx);
+                        } else {
+                          onChangeQuizIndex(idx);
+                        }
                         setSelectedAnswer(null);
+                        setQuizReviewPicked(null);
                         setShowQuizHint(false);
                         setShowQuizVideo(false);
                       }}
@@ -841,7 +1162,7 @@ export function EstudanteView({
                   onClick={handleNextQuestion}
                   className="rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  Próxima questão →
+                  {quizReviewOnly ? 'Próxima da revisão →' : 'Próxima questão →'}
                 </button>
               </div>
             </div>
@@ -872,6 +1193,7 @@ export function EstudanteView({
             onResetSignPractice={onResetSignPractice}
             onPracticeAlphabet={onPracticeAlphabet}
             onRecordAlphabetAttempt={onRecordAlphabetAttempt}
+            focusRequest={signFocusRequest}
           />
         </Suspense>
       ) : (

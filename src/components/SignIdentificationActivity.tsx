@@ -11,9 +11,11 @@ import {
   HelpCircle,
   MonitorPlay,
   RotateCcw,
+  Search,
   Sparkles,
   Type,
   Video,
+  X,
   XCircle,
 } from 'lucide-react';
 import { LIBRAS_ALPHABET_ENTRIES } from '../data/alphabetData';
@@ -56,10 +58,19 @@ interface SignIdentificationActivityProps {
   onResetSignPractice?: () => void;
   onPracticeAlphabet?: (letter: string) => void;
   onRecordAlphabetAttempt?: (entryId: string, letter: string, isCorrect: boolean) => void;
+  focusRequest?: { kind: 'desafio' | 'alfabeto' | 'revisao'; seq: number } | null;
 }
 
 type PracticeMode = 'desafio' | 'alfabeto' | 'soletrar' | 'guia';
 type AlphabetSubMode = 'explorar' | 'treino';
+
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
 
 export function SignIdentificationActivity({
   items,
@@ -73,6 +84,7 @@ export function SignIdentificationActivity({
   onResetSignPractice,
   onPracticeAlphabet,
   onRecordAlphabetAttempt,
+  focusRequest,
 }: SignIdentificationActivityProps) {
   const [mode, setMode] = useState<PracticeMode>('desafio');
   const [currentIdx, setCurrentIdx] = useState(() => studentProgress?.lastSignIndex || 0);
@@ -95,6 +107,15 @@ export function SignIdentificationActivity({
   // Guide state (max 1 active 3D player at a time)
   const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
   const [activeGuide3dId, setActiveGuide3dId] = useState<string>(() => items[0]?.id || 'sign-bom-dia');
+
+  // Quick search across signs and alphabet letters A-Z
+  const [quickSearch, setQuickSearch] = useState('');
+
+  // Focused review mode (wrong answers + doubt marks)
+  const [reviewOnly, setReviewOnly] = useState(false);
+  const [reviewSessionIds, setReviewSessionIds] = useState<string[]>([]);
+  const [reviewIdx, setReviewIdx] = useState(0);
+  const [reviewPickedOption, setReviewPickedOption] = useState<string | null>(null);
 
   // Sync currentIdx once when studentProgress loads from Firestore
   const progressUid = studentProgress?.uid;
@@ -129,8 +150,83 @@ export function SignIdentificationActivity({
     return new Set(list);
   }, [isPersistedStudent, studentProgress, localAlphabetPracticed]);
 
+  const reviewCandidateItems = useMemo(() => {
+    return items.filter(
+      (it) =>
+        answeredResults[it.id] === false ||
+        doubtMarksSet.has(`${it.id}|etapa-1`) ||
+        doubtMarksSet.has(`${it.id}|etapa-2`)
+    );
+  }, [items, answeredResults, doubtMarksSet]);
+
+  const reviewItems = useMemo(() => {
+    if (!reviewOnly) return reviewCandidateItems;
+    if (reviewSessionIds.length === 0) return [];
+    const byId = new Map(items.map((it) => [it.id, it]));
+    return reviewSessionIds
+      .map((id) => byId.get(id))
+      .filter((it): it is SignPracticeItem => Boolean(it));
+  }, [reviewOnly, reviewCandidateItems, reviewSessionIds, items]);
+
+  const startReviewMode = () => {
+    const ids = reviewCandidateItems.map((it) => it.id);
+    setMode('desafio');
+    setReviewOnly(true);
+    setReviewSessionIds(ids);
+    setReviewIdx(0);
+    setReviewPickedOption(null);
+    setSelectedOption(null);
+    setActiveStageIdx(0);
+    setShowHint(false);
+    setShowVideo(false);
+  };
+
+  const exitReviewMode = () => {
+    setReviewOnly(false);
+    setReviewSessionIds([]);
+    setReviewIdx(0);
+    setReviewPickedOption(null);
+    setSelectedOption(null);
+    setActiveStageIdx(0);
+    setShowHint(false);
+    setShowVideo(false);
+  };
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    if (focusRequest.kind === 'alfabeto') {
+      setMode('alfabeto');
+      return;
+    }
+    if (focusRequest.kind === 'revisao') {
+      const ids = items
+        .filter(
+          (it) =>
+            answeredResults[it.id] === false ||
+            doubtMarksSet.has(`${it.id}|etapa-1`) ||
+            doubtMarksSet.has(`${it.id}|etapa-2`)
+        )
+        .map((it) => it.id);
+      setMode('desafio');
+      setReviewOnly(true);
+      setReviewSessionIds(ids);
+      setReviewIdx(0);
+      setReviewPickedOption(null);
+      setSelectedOption(null);
+      setActiveStageIdx(0);
+      setShowHint(false);
+      setShowVideo(false);
+      return;
+    }
+    setMode('desafio');
+    setReviewOnly(false);
+  }, [focusRequest?.seq]);
+
   const safeIdx = items.length > 0 ? currentIdx % items.length : 0;
-  const currentItem = items[safeIdx] || items[0];
+  const safeReviewIdx = reviewItems.length > 0 ? reviewIdx % reviewItems.length : 0;
+  const activeChallengeList = reviewOnly ? reviewItems : items;
+  const activeChallengeIdx = reviewOnly ? safeReviewIdx : safeIdx;
+  const currentItem = reviewOnly ? reviewItems[safeReviewIdx] : items[safeIdx] || items[0];
   const resolvedGuide3dId = items.some((it) => it.id === activeGuide3dId)
     ? activeGuide3dId
     : items[0]?.id || '';
@@ -142,9 +238,9 @@ export function SignIdentificationActivity({
   const shuffledOptions = useMemo(() => {
     if (!currentItem) return [];
     const raw = [currentItem.sinalNome, ...currentItem.distratores];
-    const shift = (safeIdx * 3 + 1) % raw.length;
+    const shift = (activeChallengeIdx * 3 + 1) % raw.length;
     return [...raw.slice(shift), ...raw.slice(0, shift)];
-  }, [currentItem, safeIdx]);
+  }, [currentItem, activeChallengeIdx]);
 
   const shuffledAlphaOptions = useMemo(() => {
     if (!currentAlphaEntry) return [];
@@ -153,28 +249,87 @@ export function SignIdentificationActivity({
     return [...raw.slice(shift), ...raw.slice(0, shift)];
   }, [currentAlphaEntry, selectedAlphaIdx]);
 
-  if (!currentItem) return null;
+  const normalizedQuery = normalizeSearchText(quickSearch);
+  const quickSearchResults = useMemo(() => {
+    if (!normalizedQuery) {
+      return { signs: [] as SignPracticeItem[], letters: [] as { entry: (typeof LIBRAS_ALPHABET_ENTRIES)[number]; index: number }[] };
+    }
+
+    const signs = items.filter((it) => {
+      const hay = normalizeSearchText(
+        `${it.sinalNome} ${it.categoria} ${it.contextoUso} ${it.configuracaoMao}`
+      );
+      return hay.includes(normalizedQuery);
+    });
+
+    const letters = LIBRAS_ALPHABET_ENTRIES.map((entry, index) => ({ entry, index })).filter(
+      ({ entry }) => {
+        if (normalizedQuery.length === 1) {
+          return normalizeSearchText(entry.letter) === normalizedQuery;
+        }
+        const hay = normalizeSearchText(
+          `letra ${entry.letter} ${entry.item.sinalNome} ${entry.item.contextoUso} ${entry.item.configuracaoMao} ${
+            entry.hasMotion ? 'movimento dinamica' : 'estatica'
+          }`
+        );
+        return hay.includes(normalizedQuery);
+      }
+    );
+
+    return { signs, letters };
+  }, [items, normalizedQuery]);
+
+  const handleJumpToSign = (targetItem: SignPracticeItem) => {
+    setMode('guia');
+    setActiveGuide3dId(targetItem.id);
+    setSelectedGuideId(targetItem.id);
+    setQuickSearch('');
+    window.setTimeout(() => {
+      document.getElementById(`guia-sinal-${targetItem.id}`)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }, 60);
+  };
+
+  const handleJumpToLetter = (alphaIndex: number) => {
+    setMode('alfabeto');
+    setAlphabetSubMode('explorar');
+    setSelectedAlphaIdx(alphaIndex);
+    setAlphaSelectedOption(null);
+    setShowAlphaVideo(false);
+    setQuickSearch('');
+  };
+
+  if (items.length === 0) return null;
 
   const totalAnswered = Object.keys(answeredResults).length;
   const totalCorrect = Object.values(answeredResults).filter(Boolean).length;
-  const savedItemResult = answeredResults[currentItem.id];
-  const isAnswered = selectedOption !== null || savedItemResult !== undefined;
+  const savedItemResult = currentItem ? answeredResults[currentItem.id] : undefined;
+  const effectiveSelectedOption = reviewOnly ? reviewPickedOption : selectedOption;
+  const isAnswered = reviewOnly
+    ? reviewPickedOption !== null
+    : selectedOption !== null || savedItemResult !== undefined;
   const isCorrect =
-    selectedOption !== null
-      ? selectedOption === currentItem.sinalNome
+    effectiveSelectedOption !== null
+      ? currentItem ? effectiveSelectedOption === currentItem.sinalNome : false
       : savedItemResult === true;
 
-  const currentDoubtKey = `${currentItem.id}|etapa-${activeStageIdx + 1}`;
-  const isCurrentDoubtMarked = doubtMarksSet.has(currentDoubtKey);
+  const currentDoubtKey = currentItem ? `${currentItem.id}|etapa-${activeStageIdx + 1}` : '';
+  const isCurrentDoubtMarked = currentItem ? doubtMarksSet.has(currentDoubtKey) : false;
 
   const alphaDoubtKey = `${currentAlphaEntry.id}|etapa-1`;
   const isAlphaDoubtMarked = doubtMarksSet.has(alphaDoubtKey);
   const isAlphaPracticed = alphabetPracticedSet.has(currentAlphaEntry.letter);
 
   const handleSelectOption = (option: string) => {
-    if (isAnswered) return;
+    if (!currentItem || isAnswered) return;
     const right = option === currentItem.sinalNome;
-    setSelectedOption(option);
+    if (reviewOnly) {
+      setReviewPickedOption(option);
+    } else {
+      setSelectedOption(option);
+    }
     if (!isPersistedStudent) {
       setLocalAnsweredResults((prev) => ({
         ...prev,
@@ -201,6 +356,15 @@ export function SignIdentificationActivity({
   };
 
   const goToSignIndex = (nextIdx: number) => {
+    if (reviewOnly) {
+      const safeNext = reviewItems.length > 0 ? nextIdx % reviewItems.length : 0;
+      setReviewIdx(safeNext);
+      setReviewPickedOption(null);
+      setActiveStageIdx(0);
+      setShowHint(false);
+      setShowVideo(false);
+      return;
+    }
     const safeNext = items.length > 0 ? nextIdx % items.length : 0;
     setCurrentIdx(safeNext);
     setActiveStageIdx(0);
@@ -289,8 +453,9 @@ export function SignIdentificationActivity({
 
   return (
     <section
+      id="pratica-sinais-section"
       aria-labelledby="titulo-pratica-sinais"
-      className="rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-5"
+      className="scroll-mt-24 rounded-xl border border-[var(--es-border)] bg-[var(--es-surface)] p-5 sm:p-6 space-y-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--es-border)] pb-4">
         <div>
@@ -431,18 +596,192 @@ export function SignIdentificationActivity({
         </div>
       </div>
 
+      {/* Busca rápida de sinais e letras A-Z */}
+      <div className="relative">
+        <div className="flex items-center gap-2 rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] px-3 py-2 focus-within:border-[var(--es-blue)] focus-within:ring-2 focus-within:ring-[var(--es-blue-soft)]">
+          <Search className="h-4 w-4 text-[var(--es-muted)] shrink-0" aria-hidden="true" />
+          <label htmlFor="busca-rapida-sinais" className="sr-only">
+            Buscar sinal, categoria ou letra do alfabeto manual
+          </label>
+          <input
+            id="busca-rapida-sinais"
+            type="search"
+            value={quickSearch}
+            onChange={(e) => setQuickSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setQuickSearch('');
+                return;
+              }
+              if (e.key === 'Enter' && normalizedQuery) {
+                e.preventDefault();
+                if (normalizedQuery.length === 1 && quickSearchResults.letters.length > 0) {
+                  handleJumpToLetter(quickSearchResults.letters[0].index);
+                } else if (quickSearchResults.signs.length > 0) {
+                  handleJumpToSign(quickSearchResults.signs[0]);
+                } else if (quickSearchResults.letters.length > 0) {
+                  handleJumpToLetter(quickSearchResults.letters[0].index);
+                }
+              }
+            }}
+            placeholder="Busca rápida: digite um sinal, categoria ou letra (ex.: OBRIGADO, K, Escola)..."
+            className="w-full bg-transparent text-xs sm:text-sm text-[var(--es-text)] placeholder:text-[var(--es-muted)] focus:outline-none"
+          />
+          {quickSearch && (
+            <button
+              type="button"
+              onClick={() => setQuickSearch('')}
+              aria-label="Limpar busca rápida"
+              className="rounded p-0.5 text-[var(--es-muted)] hover:bg-[var(--es-surface)] hover:text-[var(--es-blue-dark)] cursor-pointer"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        {normalizedQuery && (
+          <div
+            role="region"
+            aria-label="Resultados da busca rápida de sinais e letras"
+            className="mt-2 rounded-lg border border-[var(--es-border)] bg-[var(--es-bg)] p-3 space-y-2.5"
+          >
+            {quickSearchResults.signs.length === 0 && quickSearchResults.letters.length === 0 ? (
+              <p className="text-xs text-[var(--es-muted)]">
+                Nenhum sinal ou letra encontrado para <strong>“{quickSearch.trim()}”</strong>.
+              </p>
+            ) : (
+              <>
+                {quickSearchResults.letters.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--es-muted)]">
+                      Letras do alfabeto ({quickSearchResults.letters.length})
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {quickSearchResults.letters.slice(0, 12).map(({ entry, index }) => (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => handleJumpToLetter(index)}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-2.5 py-1.5 text-xs font-bold text-[var(--es-blue-dark)] hover:border-[var(--es-blue)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer"
+                        >
+                          <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-[var(--es-btn-blue)] text-[11px] font-extrabold text-white">
+                            {entry.letter}
+                          </span>
+                          <span>
+                            Letra {entry.letter}
+                            {entry.hasMotion ? ' · com movimento' : ''}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {quickSearchResults.signs.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--es-muted)]">
+                      Sinais escolares ({quickSearchResults.signs.length})
+                    </p>
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                      {quickSearchResults.signs.slice(0, 9).map((sign) => (
+                        <button
+                          key={sign.id}
+                          type="button"
+                          onClick={() => handleJumpToSign(sign)}
+                          className="flex flex-col items-start rounded-md border border-[var(--es-border)] bg-[var(--es-surface)] px-3 py-2 text-left hover:border-[var(--es-blue)] hover:bg-[var(--es-blue-soft)] transition-colors cursor-pointer"
+                        >
+                          <span className="text-xs font-extrabold text-[var(--es-blue-dark)]">
+                            {sign.sinalNome}
+                          </span>
+                          <span className="text-[11px] text-[var(--es-muted)] truncate w-full">
+                            {sign.categoria} · Abrir guia 3D
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* ABA 1: DESAFIO 3D DOS SINAIS */}
       {mode === 'desafio' && (
         <div
           id="sinais-panel-desafio"
           role="tabpanel"
           aria-labelledby="sinais-tab-desafio"
-          className="grid grid-cols-1 gap-6 lg:grid-cols-[1.12fr_1fr] items-start"
+          className="space-y-4"
         >
+          {(reviewCandidateItems.length > 0 || reviewOnly) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--es-amber)] bg-[var(--es-amber-soft)] px-3.5 py-2 text-xs">
+              <div className="flex items-center gap-2 text-[var(--es-text)]">
+                <Flag className="h-3.5 w-3.5 text-[var(--es-amber-text)] shrink-0" aria-hidden="true" />
+                <span>
+                  {reviewOnly ? (
+                    <>
+                      <strong className="text-[var(--es-amber-text)]">Modo revisão ativo:</strong>{' '}
+                      {reviewItems.length === 0
+                        ? 'nenhum sinal pendente para revisar.'
+                        : `revisando ${reviewItems.length} ${
+                            reviewItems.length === 1
+                              ? 'sinal com erro ou dúvida'
+                              : 'sinais com erro ou dúvida'
+                          }.`}
+                    </>
+                  ) : (
+                    <>
+                      Você tem{' '}
+                      <strong className="text-[var(--es-amber-text)]">
+                        {reviewCandidateItems.length}{' '}
+                        {reviewCandidateItems.length === 1
+                          ? 'sinal marcado para revisão'
+                          : 'sinais marcados para revisão'}
+                      </strong>{' '}
+                      (erros ou dúvidas).
+                    </>
+                  )}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={reviewOnly ? exitReviewMode : startReviewMode}
+                className={`rounded-md px-3 py-1 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  reviewOnly
+                    ? 'border border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-blue-dark)] hover:bg-[var(--es-blue-soft)]'
+                    : 'bg-[var(--es-btn-blue)] text-white hover:bg-[var(--es-btn-blue-hover)]'
+                }`}
+              >
+                {reviewOnly
+                  ? 'Voltar para todos os sinais'
+                  : `Revisar erros e dúvidas (${reviewCandidateItems.length})`}
+              </button>
+            </div>
+          )}
+
+          {!currentItem ? (
+            <div className="rounded-xl border border-[var(--es-border)] bg-[var(--es-green-soft)] p-6 text-center space-y-2">
+              <CheckCircle2 className="h-7 w-7 mx-auto text-[var(--es-green)]" aria-hidden="true" />
+              <p className="text-sm font-extrabold text-[var(--es-green)]">
+                Nenhum sinal com erro ou dúvida para revisar!
+              </p>
+              <button
+                type="button"
+                onClick={exitReviewMode}
+                className="mt-1 rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] cursor-pointer"
+              >
+                Continuar desafio completo
+              </button>
+            </div>
+          ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.12fr_1fr] items-start">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[var(--es-muted)] tabular-nums">
               <span>
-                Sinal {safeIdx + 1} de {items.length} · {currentItem.categoria}
+                {reviewOnly ? 'Revisão' : 'Sinal'} {activeChallengeIdx + 1} de{' '}
+                {activeChallengeList.length} · {currentItem.categoria}
                 {currentItem.isSinalComposto ? ' · Sequência em 2 etapas' : ''}
               </span>
               <span className="text-[var(--es-green)]">
@@ -527,7 +866,7 @@ export function SignIdentificationActivity({
               </p>
             </div>
 
-            {savedItemResult !== undefined && selectedOption === null && (
+            {!reviewOnly && savedItemResult !== undefined && selectedOption === null && (
               <div className="rounded-lg border border-[var(--es-border)] bg-[var(--es-blue-soft)] px-3 py-2 text-xs font-semibold text-[var(--es-blue-dark)]">
                 Progresso recuperado:{' '}
                 {savedItemResult
@@ -539,7 +878,7 @@ export function SignIdentificationActivity({
             <div className="grid grid-cols-1 gap-2.5">
               {shuffledOptions.map((opt) => {
                 const isRightOption = opt === currentItem.sinalNome;
-                const isChosen = opt === selectedOption;
+                const isChosen = opt === effectiveSelectedOption;
 
                 let btnClass =
                   'border-[var(--es-border)] bg-[var(--es-bg)] text-[var(--es-text)] hover:border-[var(--es-blue)] hover:bg-[var(--es-blue-soft)]';
@@ -617,14 +956,14 @@ export function SignIdentificationActivity({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--es-border)]">
               <div className="flex flex-wrap gap-1.5">
-                {items.map((it, idx) => (
+                {activeChallengeList.map((it, idx) => (
                   <button
                     key={it.id}
                     type="button"
-                    aria-label={`Ir para sinal ${idx + 1}: ${it.sinalNome}`}
+                    aria-label={`Ir para ${reviewOnly ? 'revisão' : 'sinal'} ${idx + 1}: ${it.sinalNome}`}
                     onClick={() => goToSignIndex(idx)}
                     className={`h-2.5 w-6 rounded-sm transition-colors cursor-pointer ${
-                      idx === safeIdx
+                      idx === activeChallengeIdx
                         ? 'bg-[var(--es-btn-blue)]'
                         : answeredResults[it.id] === true
                         ? 'bg-[var(--es-btn-green)]'
@@ -638,13 +977,15 @@ export function SignIdentificationActivity({
 
               <button
                 type="button"
-                onClick={() => goToSignIndex(safeIdx + 1)}
+                onClick={() => goToSignIndex(activeChallengeIdx + 1)}
                 className="rounded-lg bg-[var(--es-btn-blue)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--es-btn-blue-hover)] transition-colors cursor-pointer whitespace-nowrap"
               >
-                Próximo sinal →
+                {reviewOnly ? 'Próximo da revisão →' : 'Próximo sinal →'}
               </button>
             </div>
           </div>
+        </div>
+          )}
         </div>
       )}
 
@@ -986,8 +1327,13 @@ export function SignIdentificationActivity({
 
             return (
               <article
+                id={`guia-sinal-${item.id}`}
                 key={item.id}
-                className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--es-border)] bg-[var(--es-bg)] p-4"
+                className={`flex flex-col justify-between gap-3 rounded-xl border p-4 transition-colors ${
+                  is3dActive
+                    ? 'border-[var(--es-blue)] bg-[var(--es-bg)] ring-1 ring-[var(--es-blue-soft)]'
+                    : 'border-[var(--es-border)] bg-[var(--es-bg)]'
+                }`}
               >
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">

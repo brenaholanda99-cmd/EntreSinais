@@ -4,8 +4,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   Box,
-  Compass,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   Eye,
+  FlipHorizontal2,
   Gauge,
   Hand,
   Layers,
@@ -14,6 +18,7 @@ import {
   RotateCcw,
   Route,
   ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type { SignPracticeItem } from '../types/entresinais';
 import { createHandPhysicsState, resetHandPhysics, stepHandPhysics } from '../lib/libras3d/handPhysics';
@@ -93,6 +98,13 @@ export function SignMotionPlayer({
   const [slowMode, setSlowMode] = useState(false);
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('geral');
   const [showTrajectory, setShowTrajectory] = useState(true);
+  const [mirrorMode, setMirrorMode] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem('entresinais_mirror_mode_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [webglError, setWebglError] = useState<string | null>(null);
 
   const [activeStepIdx, setActiveStepIdx] = useState<0 | 1>(0);
@@ -135,6 +147,14 @@ export function SignMotionPlayer({
   slowModeRef.current = slowMode;
   showTrajectoryRef.current = showTrajectory;
   onStepChangeRef.current = onStepChange;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('entresinais_mirror_mode_v1', mirrorMode ? '1' : '0');
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }, [mirrorMode]);
 
   // Marca quadros sujos ao trocar modo 3D/2D, reprodução ou trajetória enquanto pausado
   useEffect(() => {
@@ -180,6 +200,54 @@ export function SignMotionPlayer({
     } else {
       desiredCameraRef.current.pos.set(...cfg.pos);
       desiredCameraRef.current.target.set(...cfg.target);
+      desiredCameraRef.current.active = true;
+      dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 45);
+    }
+    wakeLoopRef.current?.();
+  };
+
+  const ANGLE_ORDER: CameraPresetId[] = ['geral', 'foco', 'lateral'];
+
+  const cyclePreset = (dir: -1 | 1) => {
+    const idx = ANGLE_ORDER.indexOf(cameraPresetRef.current);
+    const nextIdx = (idx + dir + ANGLE_ORDER.length) % ANGLE_ORDER.length;
+    applyPreset(ANGLE_ORDER[nextIdx]);
+  };
+
+  const orbitCamera = (deltaAzimuth: number, deltaPolar: number, deltaDist: number) => {
+    const b = webglBundleRef.current;
+    if (!b) return;
+    const basePos = desiredCameraRef.current.active
+      ? desiredCameraRef.current.pos
+      : b.camera.position;
+    const target = desiredCameraRef.current.active
+      ? desiredCameraRef.current.target
+      : b.controls.target;
+
+    const offset = basePos.clone().sub(target);
+    const spherical = new THREE.Spherical().setFromVector3(offset);
+    spherical.theta = THREE.MathUtils.clamp(
+      spherical.theta + deltaAzimuth,
+      -Math.PI * 0.48,
+      Math.PI * 0.48
+    );
+    spherical.phi = THREE.MathUtils.clamp(
+      spherical.phi + deltaPolar,
+      Math.PI * 0.22,
+      Math.PI * 0.64
+    );
+    spherical.radius = THREE.MathUtils.clamp(spherical.radius + deltaDist, 0.58, 1.95);
+
+    const nextPos = target.clone().add(new THREE.Vector3().setFromSpherical(spherical));
+    if (b.isSoftwareGl) {
+      b.camera.position.copy(nextPos);
+      b.controls.target.copy(target);
+      b.controls.update();
+      desiredCameraRef.current.active = false;
+      dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 4);
+    } else {
+      desiredCameraRef.current.pos.copy(nextPos);
+      desiredCameraRef.current.target.copy(target);
       desiredCameraRef.current.active = true;
       dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 45);
     }
@@ -267,6 +335,8 @@ export function SignMotionPlayer({
       controls.enableDamping = !isSoftwareGl;
       controls.dampingFactor = 0.09;
       controls.enablePan = false;
+      controls.enableRotate = false;
+      controls.enableZoom = false;
       controls.minDistance = 0.58;
       controls.maxDistance = 1.95;
       controls.minPolarAngle = Math.PI * 0.22;
@@ -653,17 +723,17 @@ export function SignMotionPlayer({
         {/* Camada WebGL 3D */}
         <div
           ref={mountRef}
-          className={`h-full w-full cursor-grab active:cursor-grabbing ${
+          className={`h-full w-full cursor-default ${mirrorMode ? '-scale-x-100' : ''} ${
             viewMode === '3d' && !webglError ? 'block' : 'hidden'
           }`}
-          aria-label={`Modelo 3D interativo da intérprete de Libras demonstrando o sinal: ${activeStep.descricao}`}
+          aria-label={`Modelo 3D interativo da intérprete de Libras demonstrando o sinal: ${activeStep.descricao}${mirrorMode ? ' (modo espelho ativo)' : ''}`}
         />
 
         {/* Camada 2D Vetorial Sincronizada */}
         <canvas
           ref={canvas2dRef}
-          className={`h-full w-full ${viewMode === '2d' ? 'block' : 'hidden'}`}
-          aria-label={`Visualização 2D ilustrada da intérprete de Libras demonstrando o sinal: ${activeStep.descricao}`}
+          className={`h-full w-full ${mirrorMode ? '-scale-x-100' : ''} ${viewMode === '2d' ? 'block' : 'hidden'}`}
+          aria-label={`Visualização 2D ilustrada da intérprete de Libras demonstrando o sinal: ${activeStep.descricao}${mirrorMode ? ' (modo espelho ativo)' : ''}`}
         />
 
         {/* Fallback caso WebGL falhe enquanto usuário está no modo 3D */}
@@ -696,22 +766,119 @@ export function SignMotionPlayer({
             )}
             <span>
               {viewMode.toUpperCase()} · {slowMode ? '0.5x' : '1x'}
+              {mirrorMode ? ' · Espelho' : ''}
             </span>
           </span>
         </div>
 
-        {/* Dica discreta no canto inferior */}
+        {/* Controles de ângulo da câmera por setas e ícones */}
         {viewMode === '3d' && !webglError && (
-          <div className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-1.5 rounded-md bg-[#0D2136]/90 border border-white/15 px-2.5 py-1 text-[10px] font-semibold text-white/85">
-            <Compass className="h-3 w-3 text-[#5EEAD4]" aria-hidden="true" />
-            <span>Arraste para girar · Roda do mouse para zoom</span>
+          <div
+            role="group"
+            aria-label="Mover ângulo da câmera 3D"
+            className="absolute bottom-3 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none"
+          >
+            <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-lg bg-[#0D2136]/90 border border-white/20 p-0.5 shadow-sm">
+              <button
+                type="button"
+                onClick={() => orbitCamera((mirrorMode ? 1 : -1) * Math.PI * 0.14, 0, 0)}
+                aria-label="Girar câmera para a esquerda"
+                title="Girar para a esquerda"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-white hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => orbitCamera(0, -Math.PI * 0.08, 0)}
+                aria-label="Inclinar câmera para cima"
+                title="Inclinar para cima"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-white hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer"
+              >
+                <ChevronUp className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => orbitCamera(0, Math.PI * 0.08, 0)}
+                aria-label="Inclinar câmera para baixo"
+                title="Inclinar para baixo"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-white hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer"
+              >
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => orbitCamera((mirrorMode ? -1 : 1) * Math.PI * 0.14, 0, 0)}
+                aria-label="Girar câmera para a direita"
+                title="Girar para a direita"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-white hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer"
+              >
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-lg bg-[#0D2136]/90 border border-white/20 p-0.5 shadow-sm">
+              <button
+                type="button"
+                onClick={() => orbitCamera(0, 0, -0.24)}
+                aria-label="Aproximar câmera"
+                title="Aproximar (zoom +)"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-white hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer"
+              >
+                <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => orbitCamera(0, 0, 0.24)}
+                aria-label="Afastar câmera"
+                title="Afastar (zoom -)"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-white hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer"
+              >
+                <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset('geral')}
+                aria-label="Centralizar câmera de frente"
+                title="Centralizar (Frente)"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#F0B85C] hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         )}
 
         {viewMode === '2d' && (
-          <div className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-1.5 rounded-md bg-[#0D2136]/90 border border-white/15 px-2.5 py-1 text-[10px] font-semibold text-white/85">
-            <Layers className="h-3 w-3 text-[#5EEAD4]" aria-hidden="true" />
-            <span>Modo 2D ilustrado · Palma clara / Dorso escuro</span>
+          <div className="absolute bottom-3 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
+            <div className="pointer-events-none flex items-center gap-1.5 rounded-md bg-[#0D2136]/90 border border-white/15 px-2.5 py-1 text-[10px] font-semibold text-white/85">
+              <Layers className="h-3 w-3 text-[#5EEAD4]" aria-hidden="true" />
+              <span>Modo 2D · Palma clara / Dorso escuro</span>
+            </div>
+            <div
+              role="group"
+              aria-label="Alternar ângulo 2D"
+              className="pointer-events-auto inline-flex items-center gap-0.5 rounded-lg bg-[#0D2136]/90 border border-white/20 p-0.5 shadow-sm"
+            >
+              <button
+                type="button"
+                onClick={() => cyclePreset(-1)}
+                aria-label="Ângulo 2D anterior"
+                title="Ângulo anterior"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-white hover:bg-white/20 transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => cyclePreset(1)}
+                aria-label="Próximo ângulo 2D"
+                title="Próximo ângulo"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-white hover:bg-white/20 transition-colors cursor-pointer"
+              >
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -775,6 +942,21 @@ export function SignMotionPlayer({
               <Route className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Trajetória</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setMirrorMode((m) => !m)}
+              aria-pressed={mirrorMode}
+              title="Espelhar intérprete horizontalmente (útil para canhotos e imitação)"
+              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap ${
+                mirrorMode
+                  ? 'border-[var(--es-amber)] bg-[var(--es-amber-soft)] text-[var(--es-amber-text)]'
+                  : 'border-[var(--es-border)] bg-[var(--es-surface)] text-[var(--es-text)] hover:bg-[var(--es-blue-soft)]'
+              }`}
+            >
+              <FlipHorizontal2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{mirrorMode ? 'Espelho ativo' : 'Espelho'}</span>
+            </button>
           </div>
 
           {/* Passos 1 e 2 */}
@@ -802,16 +984,23 @@ export function SignMotionPlayer({
 
         {/* Alternador de modo (3D / 2D) + Presets de Ângulo */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--es-border)]">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            role="group"
+            aria-label="Ângulos rápidos da câmera"
+            className="flex flex-wrap items-center gap-1.5"
+          >
             <span className="text-[11px] font-bold text-[var(--es-muted)] mr-0.5">
-              {viewMode === '3d' ? 'Câmera 3D:' : 'Ângulo 2D:'}
+              Ângulo:
             </span>
-            {(['geral', 'foco', 'lateral'] as CameraPresetId[]).map((presetId) => {
+            {ANGLE_ORDER.map((presetId) => {
               const isActive = cameraPreset === presetId;
               return (
                 <button
                   key={presetId}
                   type="button"
+                  aria-pressed={isActive}
+                  aria-label={`Ângulo ${CAMERA_PRESETS[presetId].label}`}
+                  title={CAMERA_PRESETS[presetId].label}
                   onClick={() => applyPreset(presetId)}
                   className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-bold cursor-pointer whitespace-nowrap ${
                     isActive
@@ -820,13 +1009,13 @@ export function SignMotionPlayer({
                   }`}
                 >
                   {presetId === 'foco' ? (
-                    <ZoomIn className="h-3 w-3" aria-hidden="true" />
+                    <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
                   ) : presetId === 'lateral' ? (
-                    <Eye className="h-3 w-3" aria-hidden="true" />
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                   ) : (
-                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
-                  <span>{CAMERA_PRESETS[presetId].label}</span>
+                  <span className="hidden sm:inline">{CAMERA_PRESETS[presetId].label}</span>
                 </button>
               );
             })}
